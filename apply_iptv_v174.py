@@ -29,14 +29,7 @@ s = once(s, '''    ts_registered_ = true;
     audio_es_registered_ = true;
     init_step = "register HLS extractor";''',
          "audio ES registration")
-s = once(s, '''        esp_extractor_unregister_all();
-        ts_registered_ = false;
-        goto fail;''',
-         '''        esp_extractor_unregister_all();
-        ts_registered_ = false;
-        audio_es_registered_ = false;
-        goto fail;''',
-         "HLS registration failure cleanup")
+# esp_extractor_unregister_all() already clears registered extractors on this failure path.
 s = once(s, '''    if (hls_registered_) {
         esp_hls_extractor_unregister();
         hls_registered_ = false;

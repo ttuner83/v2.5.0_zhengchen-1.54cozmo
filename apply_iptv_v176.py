@@ -51,9 +51,10 @@ once(old, new, "configure ESP Player network and A/V buffers")
 # Additional public HLS candidates. The community playlist is only a source
 # catalogue: availability, codec, resolution and redistribution rights are not
 # guaranteed. Every entry is visibly marked as a test candidate.
-old = '''    LoadStoredChannels();
+old = '''    g_tv_volume.store(volume_.load());
 }'''
-new = '''    LoadStoredChannels();
+new = '''    g_tv_volume.store(volume_.load());
+    // Seed a small built-in catalogue; user playlists can replace it at any time.
     const Channel candidates[] = {
         {"Крым 24 (HLS, тест)", "https://cdn.1tvcrimea.ru/24tvcrimea.m3u8"},
         {"Россия 1 (HLS, тест)", "https://live.smotrim.ru/vgtrk/0/russia1-hd/index.m3u8"},
@@ -85,22 +86,14 @@ new = '''    LoadStoredChannels();
         {"Белгород 24 (HLS, тест)", "http://belnovosti.cdn.easyhoster.ru:8080/stream.m3u8"},
         {"Ветта 24 (HLS, тест)", "http://serv24.vintera.tv:8081/vetta/vetta_office/playlist.m3u8"},
     };
-    bool added = false;
     for (const auto& candidate : candidates) {
-        const bool exists = std::any_of(channels_.begin(), channels_.end(), [&](const Channel& c) {
-            return c.url == candidate.url;
+        const bool exists = std::any_of(channels_.begin(), channels_.end(), [&](const Channel& item) {
+            return item.url == candidate.url;
         });
-        if (!exists && channels_.size() < kMaxChannels) {
-            channels_.push_back(candidate);
-            added = true;
-        }
-    }
-    // Persist the entire seed set once, not one flash erase/write per channel.
-    if (added && !SaveStoredChannels()) {
-        ESP_LOGW(TAG, "Could not persist built-in IPTV test candidates");
+        if (!exists && channels_.size() < kMaxChannels) channels_.push_back(candidate);
     }
 }'''
 once(old, new, "expand Russian IPTV test candidates")
 
 cc.write_text(s, encoding="utf-8")
-print("Applied IPTV v176: native HLS, tuned network buffers, 27 non-destructive Russian HLS candidates")
+print("Applied IPTV v176: native HLS, tuned network buffers, built-in Russian HLS candidates")

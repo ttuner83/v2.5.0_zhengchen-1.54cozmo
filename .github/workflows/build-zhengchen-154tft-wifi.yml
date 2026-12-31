@@ -32,6 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --no-tags --depth=1 origin main
           git show FETCH_HEAD:zhengchen-1.54tft-wifi-v171-iptv-start-diagnostics.zip > "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
           test -s "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"

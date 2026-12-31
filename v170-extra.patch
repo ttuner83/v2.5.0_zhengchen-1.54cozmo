@@ -167,3 +167,54 @@
 +    httpd_resp_sendstr(req, "OK");
 +    return ESP_OK;
 +}
+
+--- a/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc
++++ b/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc
+@@ -7,6 +7,7 @@
+ #include "display/display.h"
+ #include "esp_extractor_defaults.h"
+ #include "esp_extractor_ctrl.h"
++#include "esp_ts_extractor.h"
+ #include "esp_hls_extractor.h"
+ #include "esp_hls_helper.h"
+ #include "esp_player_advance.h"
+@@ -242,8 +243,18 @@
+ 
+     media_lib_add_default_adapter();
+     if (esp_extractor_register_default() != ESP_EXTRACTOR_ERR_OK) goto fail;
++    init_step = "register MPEG-TS extractor";
++    if (esp_ts_extractor_register() != ESP_EXTRACTOR_ERR_OK) {
++        ESP_LOGE(TAG, "MPEG-TS extractor registration failed");
++        esp_extractor_unregister_default();
++        goto fail;
++    }
++    ts_registered_ = true;
+     init_step = "register HLS extractor";
+     if (esp_hls_extractor_register() != ESP_EXTRACTOR_ERR_OK) {
++        ESP_LOGE(TAG, "HLS extractor registration failed");
++        esp_ts_extractor_unregister();
++        ts_registered_ = false;
+         esp_extractor_unregister_default();
+         goto fail;
+     }
+@@ -343,6 +354,10 @@
+         esp_hls_extractor_unregister();
+         hls_registered_ = false;
+     }
++    if (ts_registered_) {
++        esp_ts_extractor_unregister();
++        ts_registered_ = false;
++    }
+     if (media_defaults_registered_) {
+         esp_video_dec_unregister_default(); esp_audio_dec_unregister_default(); esp_extractor_unregister_default();
+         media_defaults_registered_ = false;
+--- a/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.h
++++ b/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.h
+@@ -71,6 +71,7 @@
+     std::atomic<bool> hls_reader_done_{true};
+     std::atomic<bool> hls_stop_requested_{false};
+     bool hls_registered_ = false;
++    bool ts_registered_ = false;
+     bool hls_audio_enabled_ = false;
+     bool hls_video_enabled_ = false;
+     uint8_t hls_av_mask_ = 0;

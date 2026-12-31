@@ -235,17 +235,16 @@ jobs:
           PY
           while read -r action run_id; do
             [ -n "${run_id:-}" ] || continue
+            run_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
             if [ "$action" = "CANCEL" ]; then
-              method="POST"
-              endpoint="cancel"
+              code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" "${run_url}/cancel")"
             else
-              method="DELETE"
-              endpoint=""
+              code="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" "${run_url}")"
             fi
-            code="$(curl -sS -o /dev/null -w '%{http_code}' -X "$method" \
-              -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/${endpoint}")"
             if [ "$action" = "CANCEL" ] && [ "$code" = "202" ]; then
               echo "Cancelled obsolete run $run_id"
             elif [ "$action" = "DELETE" ] && [ "$code" = "204" ]; then

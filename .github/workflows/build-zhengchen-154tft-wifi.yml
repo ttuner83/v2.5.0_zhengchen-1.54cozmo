@@ -68,6 +68,18 @@ jobs:
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           echo "Project root: $project_root"
 
+      - name: Apply temporary v170 IPTV patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s "$GITHUB_WORKSPACE/v170.patch" ]; then
+            cd "$PROJECT_ROOT"
+            patch --batch -p1 < "$GITHUB_WORKSPACE/v170.patch"
+            echo "Applied v170 IPTV patch"
+          else
+            echo "No v170 patch on this commit; source ZIP remains unchanged"
+          fi
+
       - name: Verify target board
         shell: bash
         run: |

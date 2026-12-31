@@ -134,7 +134,7 @@ jobs:
           grep -q 'esp_player_set_buffer_config' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'Звезда (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'CGTN Русский (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v176: native HLS, larger buffers and 27 Russian-language HLS candidates"
+          echo "Applied IPTV v176: native HLS, larger buffers and 28 Russian-language HLS candidates"
 
       - name: Package patched source
         shell: bash
@@ -206,7 +206,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Clean up obsolete failed IPTV workflow runs
+      - name: Prune obsolete IPTV workflow runs and artifacts
         if: always()
         shell: bash
         env:
@@ -220,13 +220,13 @@ jobs:
           data = json.load(open(sys.argv[1], encoding="utf-8"))
           current = int(sys.argv[2])
           # Run 106 owns the preserved v169 source ZIP used as the reproducible build input.
-          preserve = {current, 52984288830}
+          preserve = {current, 52984288830, 53029767329}
           for run in data.get("workflow_runs", []):
               if run.get("id") in preserve:
                   continue
               if run.get("head_branch") != "iptv-source-transfer":
                   continue
-              if run.get("status") == "completed" and run.get("conclusion") in {"failure", "cancelled", "timed_out", "action_required"}:
+              if run.get("status") == "completed":
                   print(run["id"])
           PY
           while IFS= read -r run_id; do

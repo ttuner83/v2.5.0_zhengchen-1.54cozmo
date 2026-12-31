@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          preferred='zhengchen-1.54tft-wifi-v100-square-buttons-deps.zip'
+          preferred='zhengchen-1.54tft-wifi-v169-hls-http-io-fix.zip'
           if [ -f "$preferred" ]; then
             source_zip="$preferred"
           else

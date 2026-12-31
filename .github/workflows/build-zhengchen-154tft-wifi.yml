@@ -144,7 +144,7 @@ jobs:
           set -euo pipefail
           python "$GITHUB_WORKSPACE/apply_iptv_v177.py" "$PROJECT_ROOT"
           python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v177.py"
-          grep -q 'http_read_buf_size = 512 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -Fq 'http_read_buf_size = 512 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'SetExternalOutputActive(true)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'WIFI_PS_NONE' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           echo "Applied IPTV v177: network read-ahead, keep-awake and audio power ownership"

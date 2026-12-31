@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -23,13 +24,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Upload original source ZIP for inspection
-        uses: actions/upload-artifact@v4
+      - name: Download original source ZIP from the preserved source artifact
+        uses: actions/download-artifact@v4
         with:
           name: zhengchen-v169-source-zip
-          path: zhengchen-1.54tft-wifi-v169-hls-http-io-fix.zip
-          if-no-files-found: error
-          retention-days: 3
+          repository: ${{ github.repository }}
+          run-id: 52984288830
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/iptv-source-artifact
+
+      - name: Stage source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t source_zips < <(find /tmp/iptv-source-artifact -maxdepth 2 -type f -name '*.zip' -print)
+          if [ "${#source_zips[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly one source ZIP in preserved artifact; found ${#source_zips[@]}"
+            find /tmp/iptv-source-artifact -maxdepth 2 -type f -print
+            exit 1
+          fi
+          cp "${source_zips[0]}" "$GITHUB_WORKSPACE/zhengchen-source.zip"
 
       - name: Find and unpack source ZIP
         shell: bash

@@ -72,9 +72,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -s "$GITHUB_WORKSPACE/v170.patch" ]; then
+          if [ -s "$GITHUB_WORKSPACE/v170.patch.gz.b64" ]; then
             cd "$PROJECT_ROOT"
-            patch --batch -p1 < "$GITHUB_WORKSPACE/v170.patch"
+            base64 -d "$GITHUB_WORKSPACE/v170.patch.gz.b64" | gzip -dc | patch --batch -p1
             echo "Applied v170 IPTV patch"
           else
             echo "No v170 patch on this commit; source ZIP remains unchanged"

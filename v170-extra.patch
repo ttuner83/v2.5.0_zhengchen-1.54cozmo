@@ -24,3 +24,11 @@
      audio_cfg.max_stream_num = 1;
      audio_cfg.out_writer = AudioWriter;
      audio_cfg.out_ctx = codec;
+@@ -469,6 +470,7 @@
+         http_cfg.io_cfg.buffer_cfg.buffer_size = kHlsHttpReadBufferSize;
+         http_cfg.dir = ESP_GMF_IO_DIR_READER;
+         http_cfg.event_handle = nullptr;
++        http_cfg.crt_bundle_attach = esp_crt_bundle_attach;
+         esp_gmf_io_handle_t http_io = nullptr;
+         if (esp_gmf_io_http_init(&http_cfg, &http_io) != ESP_GMF_ERR_OK || !http_io) {
+             ESP_LOGE(TAG, "HLS HTTP IO init failed");

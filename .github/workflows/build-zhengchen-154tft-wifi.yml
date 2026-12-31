@@ -67,6 +67,16 @@ jobs:
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           echo "Project root: $project_root"
 
+      - name: Inspect v171 IPTV source layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_file="$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          echo '--- IPTV source symbols and channel initialization ---'
+          grep -nE 'LoadStored|Channel|channels_|PlayChannel|esp_player_init|ZhengchenIptv::' "$source_file" | head -160 || true
+          echo '--- IPTV source beginning ---'
+          sed -n '1,300p' "$source_file"
+
       - name: Apply IPTV v176 native HLS, buffers and expanded channel list
         shell: bash
         run: |

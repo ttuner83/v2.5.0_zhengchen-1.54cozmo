@@ -227,19 +227,31 @@ jobs:
                   continue
               if run.get("head_branch") != "iptv-source-transfer":
                   continue
-              if run.get("status") == "completed":
-                  print(run["id"])
+              if run.get("status") in {"queued", "in_progress", "waiting", "requested"}:
+                  print("CANCEL", run["id"])
+              elif run.get("status") == "completed":
+                  # Remove obsolete successes and failed/cancelled attempts; preserve the two baselines above.
+                  print("DELETE", run["id"])
           PY
-          while IFS= read -r run_id; do
-            [ -n "$run_id" ] || continue
-            code="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+          while read -r action run_id; do
+            [ -n "${run_id:-}" ] || continue
+            if [ "$action" = "CANCEL" ]; then
+              method="POST"
+              endpoint="cancel"
+            else
+              method="DELETE"
+              endpoint=""
+            fi
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -X "$method" \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}")"
-            if [ "$code" = "204" ]; then
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/${endpoint}")"
+            if [ "$action" = "CANCEL" ] && [ "$code" = "202" ]; then
+              echo "Cancelled obsolete run $run_id"
+            elif [ "$action" = "DELETE" ] && [ "$code" = "204" ]; then
               echo "Deleted obsolete run $run_id and its artifacts"
             else
-              echo "Could not delete obsolete run $run_id (HTTP $code)"
+              echo "Could not $action obsolete run $run_id (HTTP $code)"
             fi
           done < "$RUNNER_TEMP/iptv-obsolete-run-ids.txt"
 

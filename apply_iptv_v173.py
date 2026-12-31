@@ -12,15 +12,53 @@ h=rep(h,'    bool DeleteChannel(int index);\n    std::string GetChannelsJson() c
 h=rep(h,'    bool EnsurePlayer();\n    bool StopPlayerAndWait(uint32_t prepare_wait_ms);','    bool EnsurePlayer();\n    bool LoadStoredChannels();\n    bool SaveStoredChannels();\n    bool StopPlayerAndWait(uint32_t prepare_wait_ms);','storage declarations')
 h=rep(h,'    std::vector<Channel> channels_;','    std::vector<Channel> channels_;\n    uint32_t storage_generation_ = 0;','storage generation')
 hh.write_text(h)
-s=rep(s,'#include "esp_crt_bundle.h"\n','#include "esp_crt_bundle.h"\n#include "esp_partition.h"\n','partition include')
+s=rep(s,'#include "esp_crt_bundle.h"\n','#include "esp_crt_bundle.h"\n#include "esp_partition.h"\n#include <utility>\n','partition include')
 s=rep(s,'constexpr size_t kMaxChannels = 50;','constexpr size_t kMaxChannels=300;\nconstexpr uint32_t kStoreMagic=0x49505456,kStoreVersion=1;\nconstexpr size_t kStoreSlot=64*1024;\nstruct StoreHeader{uint32_t magic,version,generation,count,length,checksum;};\nuint32_t StoreHash(const uint8_t*p,size_t n){uint32_t h=2166136261u;for(size_t i=0;i<n;++i){h^=p[i];h*=16777619u;}return h;}','channel limit')
 s=rep(s,'    g_tv_volume.store(volume_.load());\n}','    g_tv_volume.store(volume_.load());\n    LoadStoredChannels();\n}','constructor restore')
 s=rep(s,'    while (pos < text.size() && parsed.size() < kMaxChannels) {','    while (pos < text.size()) {','parse whole playlist')
 s=rep(s,'        parsed.push_back({pending_name.empty() ? "Канал " + std::to_string(parsed.size() + 1) : pending_name, url});\n        pending_name.clear();','        parsed.push_back({pending_name.empty() ? "Канал " + std::to_string(parsed.size() + 1) : pending_name, url});\n        if(parsed.size()>kMaxChannels){ESP_LOGE(TAG,"Playlist exceeds 300 channels");return false;}\n        pending_name.clear();','validate max')
 s=rep(s,'    if (active_.load()) Stop();\n    channels_.swap(parsed);\n    current_channel_ = -1;\n    ESP_LOGI(TAG, "Loaded %u IPTV channels", static_cast<unsigned>(channels_.size()));\n    return true;','    if(active_.load())Stop(); std::vector<Channel> old;old.swap(channels_);channels_.swap(parsed);current_channel_=-1;\n    if(!SaveStoredChannels()){channels_.swap(old);ESP_LOGE(TAG,"IPTV save failed; old list restored");return false;}\n    ESP_LOGI(TAG,"Loaded and saved %u IPTV channels",static_cast<unsigned>(channels_.size()));return true;','save playlist')
-old='    if (!IsHttpUrl(clean_url) || clean_url.size() > 700 || channels_.size() >= kMaxChannels) return false;\n    channels_.push_back({clean_name.empty() ? "Канал " + std::to_string(channels_.size() + 1) : clean_name.substr(0, 80), clean_url});\n    return true;\n}\n\nbool ZhengchenIptv::DeleteChannel(int index) {\n    if (index < 0 || index >= static_cast<int>(channels_.size())) return false;\n    if (active_.load() && current_channel_ == index) { Stop(); current_channel_ = -1; }\n    else if (current_channel_ > index) --current_channel_;\n    channels_.erase(channels_.begin() + index);\n    if (channels_.empty()) current_channel_ = -1;\n    return true;\n}'
-new='    if (!IsHttpUrl(clean_url) || clean_url.size() > 700 || channels_.size() >= kMaxChannels) return false;\n    channels_.push_back({clean_name.empty() ? "Канал " + std::to_string(channels_.size() + 1) : clean_name.substr(0, 80), clean_url});\n    if(!SaveStoredChannels()){channels_.pop_back();return false;}return true;\n}\nbool ZhengchenIptv::DeleteChannel(int index,const std::string& expected_url){\n    if(!expected_url.empty()&&(index<0||index>=static_cast<int>(channels_.size())||channels_[index].url!=expected_url)){index=-1;for(size_t i=0;i<channels_.size();++i)if(channels_[i].url==expected_url){index=static_cast<int>(i);break;}}\n    if(index<0||index>=static_cast<int>(channels_.size())) { return false; }
-    int old=current_channel_; Channel removed=channels_[index];\n    if(active_.load()&&current_channel_==index){Stop();current_channel_=-1;}else if(current_channel_>index)--current_channel_;\n    channels_.erase(channels_.begin()+index);if(channels_.empty())current_channel_=-1;\n    if(!SaveStoredChannels()){channels_.insert(channels_.begin()+index,removed);current_channel_=old;ESP_LOGE(TAG,"IPTV deletion rolled back: flash write failed");return false;}return true;\n}'
+old="""    if (!IsHttpUrl(clean_url) || clean_url.size() > 700 || channels_.size() >= kMaxChannels) return false;
+    channels_.push_back({clean_name.empty() ? "Канал " + std::to_string(channels_.size() + 1) : clean_name.substr(0, 80), clean_url});
+    return true;
+}
+
+bool ZhengchenIptv::DeleteChannel(int index) {
+    if (index < 0 || index >= static_cast<int>(channels_.size())) return false;
+    if (active_.load() && current_channel_ == index) { Stop(); current_channel_ = -1; }
+    else if (current_channel_ > index) --current_channel_;
+    channels_.erase(channels_.begin() + index);
+    if (channels_.empty()) current_channel_ = -1;
+    return true;
+}"""
+new="""    if (!IsHttpUrl(clean_url) || clean_url.size() > 700 || channels_.size() >= kMaxChannels) return false;
+    channels_.push_back({clean_name.empty() ? "Канал " + std::to_string(channels_.size() + 1) : clean_name.substr(0, 80), clean_url});
+    if (!SaveStoredChannels()) { channels_.pop_back(); return false; }
+    return true;
+}
+
+bool ZhengchenIptv::DeleteChannel(int index, const std::string& expected_url) {
+    if (!expected_url.empty() && (index < 0 || index >= static_cast<int>(channels_.size()) || channels_[index].url != expected_url)) {
+        index = -1;
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            if (channels_[i].url == expected_url) { index = static_cast<int>(i); break; }
+        }
+    }
+    if (index < 0 || index >= static_cast<int>(channels_.size())) { return false; }
+    const int old_current = current_channel_;
+    const Channel removed = channels_[index];
+    if (active_.load() && current_channel_ == index) { Stop(); current_channel_ = -1; }
+    else if (current_channel_ > index) --current_channel_;
+    channels_.erase(channels_.begin() + index);
+    if (channels_.empty()) current_channel_ = -1;
+    if (!SaveStoredChannels()) {
+        channels_.insert(channels_.begin() + index, removed);
+        current_channel_ = old_current;
+        ESP_LOGE(TAG, "IPTV deletion rolled back: flash write failed");
+        return false;
+    }
+    return true;
+}"""
 s=rep(s,old,new,'add/delete persistence')
 methods="""bool ZhengchenIptv::LoadStoredChannels(){
  const esp_partition_t* part=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,static_cast<esp_partition_subtype_t>(0x40),"iptv_store");

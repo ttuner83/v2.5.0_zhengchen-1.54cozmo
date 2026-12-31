@@ -57,7 +57,11 @@ new="async function iptvDeleteChannel(i,u){if(!confirm('Удалить этот 
 w=rep(w,old,new,'delete JS')
 old="async function iptvPlay(i){let r=await fetch('/api/iptv/play?channel='+i);document.getElementById('iptvStatus').textContent=r.ok?'Запускаю телеканал':'Не удалось запустить телеканал';}"
 new="async function iptvPlay(i){let s=document.getElementById('iptvStatus');s.textContent='Проверяю канал…';try{let r=await fetch('/api/iptv/play?channel='+i,{cache:'no-store'}),t=await r.text();s.textContent=r.ok?'Плеер запускает канал':('Не удалось запустить: '+t);if(!r.ok)iptvRefresh();}catch(e){s.textContent='Ошибка запуска: '+e;}}"
-w=rep(w,old,new,'play JS')
+import re
+pattern=r"async function iptvPlay\(i\)\{.*?\}\s*async function iptvStop"
+new_fn="async function iptvPlay(i){let s=document.getElementById('iptvStatus');s.textContent='Проверяю канал…';try{let r=await fetch('/api/iptv/play?channel='+i,{cache:'no-store'}),t=await r.text();s.textContent=r.ok?'Плеер запускает канал':('Не удалось запустить: '+t);if(!r.ok)iptvRefresh();}catch(e){s.textContent='Ошибка запуска: '+e;}}"
+w,n=re.subn(pattern,new_fn+"\nasync function iptvStop",w,count=1,flags=re.S)
+if n!=1: raise SystemExit("play JS function was not found")
 w=w.replace("fetch('/api/iptv'),o=await r.json()","fetch('/api/iptv',{cache:'no-store'}),o=await r.json()")
 w=w.replace('check URL, playlist, or 50-channel limit','check URL, playlist, flash storage, or 300-channel limit')
 w=rep(w,'        const cJSON* index = cJSON_GetObjectItemCaseSensitive(root, "index");\n        ok = cJSON_IsNumber(index) && iptv_.DeleteChannel(index->valueint);','        const cJSON* index = cJSON_GetObjectItemCaseSensitive(root, "index");\n        const cJSON* expected_url = cJSON_GetObjectItemCaseSensitive(root, "url");\n        ok = cJSON_IsNumber(index) && iptv_.DeleteChannel(index->valueint, cJSON_IsString(expected_url) && expected_url->valuestring ? expected_url->valuestring : "");','delete handler')

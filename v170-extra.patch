@@ -1,0 +1,10 @@
+--- a/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc
++++ b/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc
+@@ -6,6 +6,7 @@
+ #include "display/lcd_display.h"
+ #include "display/display.h"
+ #include "esp_extractor_defaults.h"
++#include "esp_extractor_ctrl.h"
+ #include "esp_hls_extractor.h"
+ #include "esp_hls_helper.h"
+ #include "esp_player_advance.h"

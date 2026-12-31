@@ -80,6 +80,12 @@ jobs:
             echo "No v170 patch on this commit; source ZIP remains unchanged"
           fi
 
+          if [ -s "$GITHUB_WORKSPACE/v170-extra.patch" ]; then
+            cd "$PROJECT_ROOT"
+            patch --batch -p1 < "$GITHUB_WORKSPACE/v170-extra.patch"
+            echo "Applied v170 extractor-control include fix"
+          fi
+
       - name: Verify target board
         shell: bash
         run: |

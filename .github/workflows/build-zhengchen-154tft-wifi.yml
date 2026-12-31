@@ -133,9 +133,10 @@ jobs:
           python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v176.py"
           grep -q 'esp_player_set_buffer_config' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'Звезда (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -q 'Крым 24 (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'Архыз 24 (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -q 'CGTN Русский (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v176: native HLS, larger buffers and 28 Russian-language HLS candidates"
+          echo "Applied IPTV v176: native HLS, larger buffers and 29 Russian-language HLS candidates"
 
       - name: Package patched source
         shell: bash

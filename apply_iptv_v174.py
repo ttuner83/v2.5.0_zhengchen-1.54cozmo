@@ -95,7 +95,7 @@ s = once(s, old, new, "prime first HLS frame")
 
 # Every failure after priming must release the extractor-owned first frame.
 start = s.index("    auto discard_first_frame = [&]()")
-end = s.index("    {\n        std::lock_guard<std::mutex> lock(hls_handle_mutex_);", start)
+end = s.index("    return true;\n}", start)
 region = s[start:end]
 region = region.replace("        esp_extractor_close(extractor);", "        discard_first_frame();\n        esp_extractor_close(extractor);")
 # First-frame timeout branch is before lambda and intentionally has no frame to release.

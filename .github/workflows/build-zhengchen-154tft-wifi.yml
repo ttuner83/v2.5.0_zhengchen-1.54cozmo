@@ -28,12 +28,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download original source ZIP from the preserved source artifact
+      - name: Download preserved v174 source ZIP artifact
         uses: actions/download-artifact@v4
         with:
-          name: zhengchen-v169-source-zip
+          name: zhengchen-1.54tft-wifi-v174-source
           repository: ${{ github.repository }}
-          run-id: 52984288830
+          run-id: 53029767329
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: /tmp/iptv-source-artifact
 
@@ -88,42 +88,6 @@ jobs:
           fi
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           echo "Project root: $project_root"
-
-      - name: Apply temporary v170 IPTV patch
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -s "$GITHUB_WORKSPACE/v170.patch.gz.b64" ]; then
-            cd "$PROJECT_ROOT"
-            base64 -d "$GITHUB_WORKSPACE/v170.patch.gz.b64" | gzip -dc | patch --batch -p1
-            echo "Applied v170 IPTV patch"
-          else
-            echo "No v170 patch on this commit; source ZIP remains unchanged"
-          fi
-
-          if [ -s "$GITHUB_WORKSPACE/v170-extra.patch" ]; then
-            cd "$PROJECT_ROOT"
-            patch --batch -p1 < "$GITHUB_WORKSPACE/v170-extra.patch"
-            echo "Applied v170 extractor-control include fix"
-          fi
-
-      - name: Apply IPTV persistence and channel-list fixes
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v173.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v173.py"
-          echo "Applied IPTV v173 persistence, 300-channel support, stale-index protection"
-
-      - name: Apply IPTV v174 elementary audio extractor fix
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v174.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v174.py"
-          grep -q 'esp_audio_es_extractor_register' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'esp_audio_es_extractor_unregister' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v174: MPEG-TS elementary audio extractor"
 
       - name: Apply IPTV v176 native HLS, buffers and expanded channel list
         shell: bash
@@ -242,8 +206,8 @@ jobs:
           import json, sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))
           current = int(sys.argv[2])
-          # Run 106 owns the preserved v169 source ZIP used as the reproducible build input.
-          preserve = {current, 52984288830, 53029767329}
+          # Run 128 owns the preserved v174 source ZIP and known-good fallback firmware.
+          preserve = {current, 53029767329}
           for run in data.get("workflow_runs", []):
               if run.get("id") in preserve:
                   continue

@@ -55,6 +55,7 @@ old = '''    LoadStoredChannels();
 }'''
 new = '''    LoadStoredChannels();
     const Channel candidates[] = {
+        {"Крым 24 (HLS, тест)", "https://cdn.1tvcrimea.ru/24tvcrimea.m3u8"},
         {"Россия 1 (HLS, тест)", "https://live.smotrim.ru/vgtrk/0/russia1-hd/index.m3u8"},
         {"Россия-Культура (HLS, тест)", "https://live.smotrim.ru/vgtrk/0/kultura-hd/index.m3u8"},
         {"Россия-24 720p (HLS, тест)", "https://vgtrkregion-reg.cdnvideo.ru/vgtrk/0/russia24-hd/720p.m3u8"},

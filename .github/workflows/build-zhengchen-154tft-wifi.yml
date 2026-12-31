@@ -138,14 +138,25 @@ jobs:
           grep -q 'CGTN Русский (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           echo "Applied IPTV v176: native HLS, larger buffers and 29 Russian-language HLS candidates"
 
+      - name: Apply IPTV v177 Wi-Fi, audio power and HLS buffering fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python "$GITHUB_WORKSPACE/apply_iptv_v177.py" "$PROJECT_ROOT"
+          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v177.py"
+          grep -q 'http_read_buf_size = 512 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -q 'SetExternalOutputActive(true)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -q 'WIFI_PS_NONE' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          echo "Applied IPTV v177: network read-ahead, keep-awake and audio power ownership"
+
       - name: Package patched source
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/source-package/v176work"
-          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v176work/kerch_check"
+          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v177work/kerch_check"
           cd "$RUNNER_TEMP/source-package"
-          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v176-iptv-expanded-hls.zip" v176work
+          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v177-iptv-hls-power-fix.zip" v176work
 
       - name: Verify target board
         shell: bash
@@ -195,7 +206,7 @@ jobs:
       - name: Upload patched source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: zhengchen-1.54tft-wifi-v176-source
+          name: zhengchen-1.54tft-wifi-v177-source
           path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v176-iptv-expanded-hls.zip
           if-no-files-found: error
           retention-days: 14

@@ -2,6 +2,9 @@ name: Build Zhengchen 1.54 TFT Wi-Fi from ZIP
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - iptv-source-transfer
 
 permissions:
   contents: read
@@ -16,6 +19,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Upload original source ZIP for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhengchen-v169-source-zip
+          path: zhengchen-1.54tft-wifi-v169-hls-http-io-fix.zip
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Find and unpack source ZIP
         shell: bash

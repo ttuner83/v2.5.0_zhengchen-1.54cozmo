@@ -52,17 +52,6 @@ once(old, new, "configure ESP Player network and A/V buffers")
 # catalogue: availability, codec, resolution and redistribution rights are not
 # guaranteed. Every entry is visibly marked as a test candidate.
 old = '''    LoadStoredChannels();
-    const Channel candidates[] = {
-        {"Россия 24 (360p, тест)", "http://tv-online.gtrkchita.ru:8080/hls/r24-chita_360p.m3u8"},
-        {"Россия 1 (360p, тест)", "http://tv-online.gtrkchita.ru:8080/hls/r1-chita_360p.m3u8"},
-        {"ТАСС (480p, тест)", "https://tass-hls.servicecdn.ru/httpstreamer/tass-loop-main.stream_480p/playlist.m3u8"},
-    };
-    for (const auto& candidate : candidates) {
-        const bool exists = std::any_of(channels_.begin(), channels_.end(), [&](const Channel& c) {
-            return c.url == candidate.url;
-        });
-        if (!exists && channels_.size() < kMaxChannels) AddChannel(candidate.name, candidate.url);
-    }
 }'''
 new = '''    LoadStoredChannels();
     const Channel candidates[] = {

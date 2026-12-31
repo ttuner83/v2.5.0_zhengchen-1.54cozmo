@@ -152,22 +152,6 @@
  async function iptvStop(){await fetch('/api/iptv/stop');document.getElementById('iptvStatus').textContent='Телевизор выключен';}
  document.getElementById('iptvFile').addEventListener('change',async e=>{let f=e.target.files&&e.target.files[0];if(f)iptvLoadText(await f.text());});
  load();loadConfig();loadEq();iptvRefresh();
-@@ -1312,4 +1312,13 @@
-     if (music_player_) music_player_->StopStreaming();
-     if (music_ui_visible_) ShowMusicUi(false);
-     const bool ok = iptv_.PlayChannel(channel);
--    httpd_resp_sendstr(req, ok ? "OK" : "PLAY_FAILED");
-+    if (!ok) {
-+        ESP_LOGE(TAG, "IPTV web play request failed for channel=%d", channel);
-+        httpd_resp_set_status(req, "500 Internal Server Error");
-+        httpd_resp_set_type(req, "text/plain; charset=utf-8");
-+        httpd_resp_sendstr(req, "PLAY_FAILED: player initialization or stream startup failed; check serial log");
-+        return ESP_OK;
-+    }
-+    httpd_resp_sendstr(req, "OK");
-+    return ESP_OK;
-+}
-
 --- a/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc
 +++ b/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc
 @@ -7,6 +7,7 @@

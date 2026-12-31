@@ -51,7 +51,7 @@ cc.write_text(s)
 w=rep(w,'до 50 штук.','до 300 каналов.','UI cap')
 w=rep(w,'Можно добавить до 50 каналов. Список хранится до перезагрузки устройства; M3U можно загрузить повторно после запуска.','Можно добавить до 300 каналов. Список сохраняется во флеш-памяти и восстанавливается после перезагрузки.','UI persistence')
 w=rep(w,'if(add)add.disabled=(o.channels||[]).length>=50;','if(add)add.disabled=(o.channels||[]).length>=300;','UI add cap')
-w=rep(w,'onclick="iptvDeleteChannel(\${c.index})"','onclick="iptvDeleteChannel(\${c.index},this.dataset.url)" data-url="\${esc(c.url)}"','delete URL')
+w=rep(w,'onclick="iptvDeleteChannel(${c.index})"','onclick="iptvDeleteChannel(${c.index},this.dataset.url)" data-url="${esc(c.url)}"','delete URL')
 old="async function iptvDeleteChannel(i){if(!confirm('Удалить этот телеканал?'))return;let s=document.getElementById('iptvStatus');try{let r=await fetch('/api/iptv',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',index:i})});let t=await r.text();if(!r.ok)throw Error(t);s.textContent='Канал удалён';iptvRefresh();}catch(e){s.textContent='Ошибка удаления: '+e;}}"
 new="async function iptvDeleteChannel(i,u){if(!confirm('Удалить этот телеканал?'))return;let s=document.getElementById('iptvStatus');try{let r=await fetch('/api/iptv',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',index:i,url:u||''})});let t=await r.text();if(!r.ok)throw Error(t);s.textContent='Канал удалён';await iptvRefresh();}catch(e){s.textContent='Ошибка удаления: '+e;}}"
 w=rep(w,old,new,'delete JS')

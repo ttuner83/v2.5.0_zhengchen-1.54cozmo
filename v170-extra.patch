@@ -8,3 +8,19 @@
  #include "esp_hls_extractor.h"
  #include "esp_hls_helper.h"
  #include "esp_player_advance.h"
+@@ -233,6 +234,7 @@
+     display_ = Board::GetInstance().GetDisplay()->GetLcdDisplay();
+     if (!codec || !display_ || !display_->GetLvglDisplayHandle()) return false;
+     audio_output_was_enabled_ = codec->output_enabled();
++    esp_audio_render_cfg_t audio_cfg = {};
+ 
+     media_lib_add_default_adapter();
+     if (esp_extractor_register_default() != ESP_EXTRACTOR_ERR_OK) goto fail;
+@@ -245,7 +247,6 @@
+     esp_video_dec_register_default();
+     media_defaults_registered_ = true;
+ 
+-    esp_audio_render_cfg_t audio_cfg = {};
+     audio_cfg.max_stream_num = 1;
+     audio_cfg.out_writer = AudioWriter;
+     audio_cfg.out_ctx = codec;

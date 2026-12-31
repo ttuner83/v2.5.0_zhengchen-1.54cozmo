@@ -28,44 +28,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download preserved v174 source ZIP artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: zhengchen-1.54tft-wifi-v174-source
-          repository: ${{ github.repository }}
-          run-id: 53029767329
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: /tmp/iptv-source-artifact
-
-      - name: Stage source ZIP
+      - name: Fetch v171 source ZIP from GitHub main branch
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t source_zips < <(find /tmp/iptv-source-artifact -maxdepth 2 -type f -name '*.zip' -print)
-          if [ "${#source_zips[@]}" -ne 1 ]; then
-            echo "ERROR: Expected exactly one source ZIP in preserved artifact; found ${#source_zips[@]}"
-            find /tmp/iptv-source-artifact -maxdepth 2 -type f -print
-            exit 1
-          fi
-          cp "${source_zips[0]}" "$GITHUB_WORKSPACE/zhengchen-source.zip"
+          git fetch --no-tags --depth=1 origin main
+          git show FETCH_HEAD:zhengchen-1.54tft-wifi-v171-iptv-start-diagnostics.zip > "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
+          test -s "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
+          unzip -t "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
+          sha256sum "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
 
-      - name: Find and unpack source ZIP
+      - name: Find and unpack v171 source ZIP
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          preferred='zhengchen-1.54tft-wifi-v169-hls-http-io-fix.zip'
-          if [ -f "$preferred" ]; then
-            source_zip="$preferred"
-          else
-            zips=( *.zip )
-            if [ "${#zips[@]}" -ne 1 ]; then
-              echo "ERROR: Put the source ZIP in the repository root, or keep only one ZIP there. Found ${#zips[@]} ZIP files."
-              printf ' - %s\n' "${zips[@]}"
-              exit 1
-            fi
-            source_zip="${zips[0]}"
-          fi
+          source_zip="$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
           mkdir -p /tmp/xiaozhi-source
           python - "$source_zip" <<'PY'
           import sys, zipfile

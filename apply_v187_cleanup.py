@@ -46,16 +46,16 @@ def remove_braced_marker(src, marker, suffix=''):
 marker='mcp.AddTool("self.iptv.control"'
 pos=s.find(marker)
 if pos >= 0:
-    start=s.rfind('\\n',0,pos)+1
+    start=s.rfind('\n',0,pos)+1
     capture=s.find('[this]',pos)
     if capture < 0: raise SystemExit('IPTV MCP lambda capture not found')
     brace=s.find('{',capture)
     if brace < 0: raise SystemExit('IPTV MCP lambda body not found')
     end=block_end(s,brace)
-    tail=re.match(r'\\s*\\);',s[end:])
+    tail=re.match(r'\s*\);',s[end:])
     if not tail: raise SystemExit('IPTV MCP AddTool terminator not found')
     end += tail.end()
-    if end < len(s) and s[end]=='\\n': end+=1
+    if end < len(s) and s[end]=='\n': end+=1
     s=s[:start]+s[end:]
 # Remove legacy voice-stop and physical-button IPTV branches.
 for marker in ('if (radio->iptv_.IsActive())','if (iptv_.IsActive())'):

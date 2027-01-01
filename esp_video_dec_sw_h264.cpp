@@ -38,6 +38,7 @@ struct sw_h264_t {
     uint8_t profile_idc = 0;
     std::vector<uint8_t> cached_sps;
     std::vector<uint8_t> cached_pps;
+    std::vector<uint8_t> decode_input;
     bool open_pending_idr = false;
     uint32_t open_pending_pts = 0;
     uint32_t open_pending_dts = 0;
@@ -239,11 +240,7 @@ static esp_vc_err_t copy_open_output(sw_h264_t* dec, esp_video_dec_out_frame_t* 
     out->decoded_size = needed;
     out->frame_type = dec->open_pending_idr ? ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_TYPE_P;
     dec->open_pending = false;
-    dec->last_dec_data = nullptr;
-    return ESP_VC_ERR_OK;
-}
-
-static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in,
+    dec->last_dec_data =static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in,
                                     esp_video_dec_out_frame_t* out)
 {
     if (dec->open_pending && dec->last_dec_data == in->data) {
@@ -256,76 +253,78 @@ static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in
         out->decoded_size = 0;
         return ESP_VC_ERR_NO_MORE_DATA;
     }
+
     const uint8_t* data = nullptr;
     size_t size = 0;
     if (!prepare_annexb(dec, in->data, in->size, &data, &size)) {
-        ESP_LOGW(TAG, "OpenH264 skipped non-Annex-B input (%lu bytes)", static_cast<unsigned long>(in->size));
+        ESP_LOGW(TAG, "OpenH264 skipped malformed H.264 input (%lu bytes)", static_cast<unsigned long>(in->size));
         in->consumed = in->size;
         out->decoded_size = 0;
         return ESP_VC_ERR_OK;
     }
 
     cache_h264_params(dec, data, size);
-    if (!dec->open_params_seeded) {
-        const std::vector<uint8_t>* params[] = {&dec->cached_sps, &dec->cached_pps};
-        for (const auto* param : params) {
-            if (param->empty()) continue;
-            unsigned char* seed_planes[3] = {};
-            SBufferInfo seed_info{};
-            dec->openh264->DecodeFrameNoDelay(param->data(), static_cast<int>(param->size()),
-                                               seed_planes, &seed_info);
-        }
-        dec->open_params_seeded = true;
-    }
+    bool has_sps = false;
+    bool has_pps = false;
+    bool idr = false;
     size_t sc_len = 0;
     size_t sc = find_start_code(data, size, 0, &sc_len);
-    bool idr = false;
-    bool got_picture = false;
-    SBufferInfo result_info{};
-    unsigned char* result_planes[3] = {};
     while (sc < size) {
         const size_t nal_start = sc + sc_len;
         size_t next_len = 0;
         const size_t next = find_start_code(data, size, nal_start, &next_len);
         const size_t nal_end = next < size ? next : size;
-        if (nal_end > sc) {
-            const uint8_t* nal = data + sc;
-            const size_t nal_size = nal_end - sc;
-            if (nal_start < nal_end && (data[nal_start] & 0x1f) == 5) idr = true;
-            unsigned char* planes[3] = {};
-            SBufferInfo info{};
-            const DECODING_STATE state = dec->openh264->DecodeFrameNoDelay(
-                nal, static_cast<int>(nal_size), planes, &info);
-            if (state & dsOutOfMemory) return ESP_VC_ERR_NO_MEMORY;
-            if (state & dsInvalidArgument) return ESP_VC_ERR_INVALID_ARG;
-            if (state & dsDstBufNeedExpan) return ESP_VC_ERR_NO_MEMORY;
-            if (info.iBufferStatus == 1 && planes[0] && planes[1] && planes[2]) {
-                result_info = info;
-                result_planes[0] = planes[0];
-                result_planes[1] = planes[1];
-                result_planes[2] = planes[2];
-                got_picture = true;
-                break;
-            }
+        if (nal_start < nal_end && valid_nal_header(data[nal_start])) {
+            const uint8_t type = data[nal_start] & 0x1f;
+            has_sps = has_sps || type == 7;
+            has_pps = has_pps || type == 8;
+            idr = idr || type == 5;
         }
         if (next >= size) break;
         sc = next;
         sc_len = next_len;
     }
 
+    // OpenH264 expects a complete Annex-B access unit. If a live join starts
+    // directly at an IDR, prepend parameter sets cached from earlier TS packets.
+    dec->decode_input.clear();
+    if (idr && !has_sps && !dec->cached_sps.empty())
+        dec->decode_input.insert(dec->decode_input.end(), dec->cached_sps.begin(), dec->cached_sps.end());
+    if (idr && !has_pps && !dec->cached_pps.empty())
+        dec->decode_input.insert(dec->decode_input.end(), dec->cached_pps.begin(), dec->cached_pps.end());
+    dec->decode_input.insert(dec->decode_input.end(), data, data + size);
+    const uint8_t* decode_data = dec->decode_input.data();
+    const size_t decode_size = dec->decode_input.size();
+    if (decode_size == 0 || decode_size > 256 * 1024) {
+        in->consumed = in->size;
+        out->decoded_size = 0;
+        ESP_LOGW(TAG, "OpenH264 rejected oversized access unit: %lu", static_cast<unsigned long>(decode_size));
+        return ESP_VC_ERR_OK;
+    }
+
+    // Submit the whole access unit in one call. Feeding individual NALs and
+    // stopping on the first output can silently drop remaining slices.
+    unsigned char* planes[3] = {};
+    SBufferInfo info{};
+    const DECODING_STATE state = dec->openh264->DecodeFrameNoDelay(
+        decode_data, static_cast<int>(decode_size), planes, &info);
+    if (state & dsOutOfMemory) return ESP_VC_ERR_NO_MEMORY;
+    if (state & dsInvalidArgument) return ESP_VC_ERR_INVALID_ARG;
+    if (state & dsDstBufNeedExpan) return ESP_VC_ERR_NO_MEMORY;
+
     out->pts = in->pts;
     out->dts = in->dts;
     out->decoded_size = 0;
     out->frame_type = ESP_VIDEO_CODEC_FRAME_TYPE_NONE;
-    if (!got_picture) {
+    if (info.iBufferStatus != 1 || !planes[0] || !planes[1] || !planes[2]) {
         in->consumed = in->size;
         return ESP_VC_ERR_OK;
     }
 
-    dec->open_info = result_info;
-    dec->open_planes[0] = result_planes[0];
-    dec->open_planes[1] = result_planes[1];
-    dec->open_planes[2] = result_planes[2];
+    dec->open_info = info;
+    dec->open_planes[0] = planes[0];
+    dec->open_planes[1] = planes[1];
+    dec->open_planes[2] = planes[2];
     dec->open_pending = true;
     dec->open_pending_idr = idr;
     dec->open_pending_pts = in->pts;
@@ -334,13 +333,16 @@ static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in
     dec->last_consume_size = in->size;
     esp_vc_err_t ret = copy_open_output(dec, out);
     if (ret == ESP_VC_ERR_BUF_NOT_ENOUGH) {
-        // Keep the OpenH264 output planes until the caller retries this same input.
+        // Keep OpenH264's decoded planes until the caller retries this input.
         dec->open_pending = true;
         dec->last_dec_data = in->data;
         dec->last_consume_size = in->size;
         return ret;
     }
     if (ret == ESP_VC_ERR_OK) in->consumed = in->size;
+    return ret;
+}
+consumed = in->size;
     return ret;
 }
 

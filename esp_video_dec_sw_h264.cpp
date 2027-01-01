@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vector>
+#include <new>
 
 #define TAG "SW_H264_HYBRID"
 #define TYPICAL_DECODE_WIDTH   368
@@ -350,14 +351,17 @@ static esp_vc_err_t sw_h264_dec_open(esp_video_dec_cfg_t* cfg, esp_video_dec_han
     }
     sw_h264_t* dec = video_codec_calloc_struct(sw_h264_t);
     VIDEO_CODEC_MEM_CHECK(dec);
+    new (dec) sw_h264_t();
     esp_h264_dec_cfg_t tiny_cfg = {.pic_type = ESP_H264_RAW_FMT_I420};
     if (esp_h264_dec_sw_new(&tiny_cfg, &dec->tiny_handle) != ESP_H264_ERR_OK || !dec->tiny_handle) {
+        dec->~sw_h264_t();
         esp_video_codec_free(dec);
         return ESP_VC_ERR_NO_MEMORY;
     }
     if (esp_h264_dec_open(dec->tiny_handle) != ESP_H264_ERR_OK ||
         esp_h264_dec_sw_get_param_hd(dec->tiny_handle, &dec->tiny_param) != ESP_H264_ERR_OK) {
         esp_h264_dec_del(dec->tiny_handle);
+        dec->~sw_h264_t();
         esp_video_codec_free(dec);
         return ESP_VC_ERR_FAIL;
     }
@@ -474,6 +478,7 @@ static esp_vc_err_t sw_h264_dec_close(esp_video_dec_handle_t handle)
         WelsDestroyDecoder(dec->openh264);
         dec->openh264 = nullptr;
     }
+    dec->~sw_h264_t();
     esp_video_codec_free(dec);
     return ESP_VC_ERR_OK;
 }

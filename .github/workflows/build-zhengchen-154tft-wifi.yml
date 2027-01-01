@@ -53,11 +53,8 @@ jobs:
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
           test -n "$project_root"
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
-          if ! python "$GITHUB_WORKSPACE/apply_v187.py" "$project_root"; then
-            echo 'Applying robust legacy IPTV cleanup pass'
-            python "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$project_root"
-          fi
-          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py" "$GITHUB_WORKSPACE/apply_v187_cleanup.py"
+          python "$GITHUB_WORKSPACE/apply_v187.py" "$project_root"
+          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py"
           if grep -RniE 'iptv|Iptv' "$project_root/main/boards/zhengchen/1.54tft-wifi" "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3"; then
             echo 'ERROR: IPTV code or configuration remains in the Zhengchen build.'
             exit 1

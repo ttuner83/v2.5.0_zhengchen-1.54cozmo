@@ -135,14 +135,26 @@ jobs:
           grep -Fq 'http_read_buf_size = 768 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           echo "Applied IPTV v180: prime HLS track discovery, tune bounded buffers and log reset/heap state"
 
+      - name: Apply IPTV v181 SD A/B channel set and direct-stream tuning
+        shell: bash
+        run: |
+          set -euo pipefail
+          python "$GITHUB_WORKSPACE/apply_iptv_v181.py" "$PROJECT_ROOT"
+          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v181.py"
+          grep -Fq '[EXT][SD576] Пятый канал' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -Fq '[NATIVE][SD576] Пятый канал' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -Fq 'http_read_buf_size = 256 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -Fq 'ESP_PLAYER_SYNC_MODE_AUDIO' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          echo "Applied IPTV v181: SD A/B set, bounded read-ahead and audio-master sync"
+
       - name: Package patched source
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/source-package/v180work"
-          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v180work/kerch_check"
+          mkdir -p "$RUNNER_TEMP/source-package/v181work"
+          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v181work/kerch_check"
           cd "$RUNNER_TEMP/source-package"
-          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v180-iptv-method-tests.zip" v180work
+          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v181-iptv-sd-direct-tests.zip" v181work
 
       - name: Verify target board
         shell: bash
@@ -192,8 +204,8 @@ jobs:
       - name: Upload patched source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: zhengchen-1.54tft-wifi-v180-source
-          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v180-iptv-method-tests.zip
+          name: zhengchen-1.54tft-wifi-v181-source
+          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v181-iptv-sd-direct-tests.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -219,7 +231,7 @@ jobs:
           data = json.load(open(sys.argv[1], encoding="utf-8"))
           current = int(sys.argv[2])
           # Run 128 owns the preserved v174 source ZIP and known-good fallback firmware.
-          preserve = {current, 53029767329}
+          preserve = {current, 53142150042, 53029767329}
           for run in data.get("workflow_runs", []):
               if run.get("id") in preserve:
                   continue

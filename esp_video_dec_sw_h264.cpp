@@ -190,3 +190,82 @@ static bool open_openh264(sw_h264_t* dec)
         ESP_LOGE(TAG, "OpenH264 Initialize failed");
         WelsDestroyDecoder(dec->openh264);
         dec->openh264 = nullptr;
+        return false;
+    }
+    dec->open_active = true;
+    ESP_LOGW(TAG, "Using OpenH264 fallback for Main/High profile stream");
+    if (dec->tiny_handle) {
+        esp_h264_dec_del(dec->tiny_handle);
+        dec->tiny_handle = nullptr;
+        dec->tiny_param = nullptr;
+    }
+    return true;
+}
+
+static esp_vc_err_t copy_open_output(sw_h264_t* dec, esp_video_dec_out_frame_t* out)
+{
+    const int w = dec->open_info.UsrData.sSystemBuffer.iWidth;
+    const int h = dec->open_info.UsrData.sSystemBuffer.iHeight;
+    const int y_stride = dec->open_info.UsrData.sSystemBuffer.iStride[0];
+    const int uv_stride = dec->open_info.UsrData.sSystemBuffer.iStride[1];
+    if (w <= 0 || h <= 0 || (w & 1) || (h & 1) || !dec->open_planes[0] ||
+        !dec->open_planes[1] || !dec->open_planes[2] || y_stride < w || uv_stride < w / 2) {
+        ESP_LOGE(TAG, "OpenH264 returned invalid I420 frame %dx%d strides=%d/%d", w, h, y_stride, uv_stride);
+        return ESP_VC_ERR_FAIL;
+    }
+    const uint32_t y_size = static_cast<uint32_t>(w) * h;
+    const uint32_t c_size = static_cast<uint32_t>(w / 2) * (h / 2);
+    const uint32_t needed = y_size + c_size * 2;
+    if (!out->data || out->size < needed) return ESP_VC_ERR_BUF_NOT_ENOUGH;
+    uint8_t* dst = out->data;
+    for (int y = 0; y < h; ++y)
+        memcpy(dst + static_cast<size_t>(y) * w,
+               dec->open_planes[0] + static_cast<size_t>(y) * y_stride, w);
+    uint8_t* u_dst = dst + y_size;
+    uint8_t* v_dst = u_dst + c_size;
+    for (int y = 0; y < h / 2; ++y) {
+        memcpy(u_dst + static_cast<size_t>(y) * (w / 2),
+               dec->open_planes[1] + static_cast<size_t>(y) * uv_stride, w / 2);
+        memcpy(v_dst + static_cast<size_t>(y) * (w / 2),
+               dec->open_planes[2] + static_cast<size_t>(y) * uv_stride, w / 2);
+    }
+    dec->width = static_cast<uint32_t>(w);
+    dec->height = static_cast<uint32_t>(h);
+    out->pts = dec->open_pending_pts;
+    out->dts = dec->open_pending_dts;
+    out->decoded_size = needed;
+    out->frame_type = dec->open_pending_idr ? ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_TYPE_P;
+    dec->open_pending = false;
+    dec->last_dec_data = nullptr;
+    return ESP_VC_ERR_OK;
+}
+
+static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in,
+                                    esp_video_dec_out_frame_t* out)
+{
+    if (dec->open_pending && dec->last_dec_data == in->data) {
+        esp_vc_err_t ret = copy_open_output(dec, out);
+        if (ret == ESP_VC_ERR_OK) in->consumed = dec->last_consume_size;
+        return ret;
+    }
+    if (!in->data || !in->size) {
+        in->consumed = 0;
+        out->decoded_size = 0;
+        return ESP_VC_ERR_NO_MORE_DATA;
+    }
+    const uint8_t* data = nullptr;
+    size_t size = 0;
+    if (!prepare_annexb(dec, in->data, in->size, &data, &size)) {
+        ESP_LOGW(TAG, "OpenH264 skipped non-Annex-B input (%lu bytes)", static_cast<unsigned long>(in->size));
+        in->consumed = in->size;
+        out->decoded_size = 0;
+        return ESP_VC_ERR_OK;
+    }
+
+    cache_h264_params(dec, data, size);
+    if (!dec->open_params_seeded) {
+        const std::vector<uint8_t>* params[] = {&dec->cached_sps, &dec->cached_pps};
+        for (const auto* param : params) {
+            if (param->empty()) continue;
+            unsigned char* seed_planes[3] = {};
+            SBufferInfo seed_info{};

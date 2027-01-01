@@ -354,3 +354,79 @@ static esp_vc_err_t sw_h264_dec_open(esp_video_dec_cfg_t* cfg, esp_video_dec_han
         esp_video_codec_free(dec);
         return ESP_VC_ERR_NO_MEMORY;
     }
+    if (esp_h264_dec_open(dec->tiny_handle) != ESP_H264_ERR_OK ||
+        esp_h264_dec_sw_get_param_hd(dec->tiny_handle, &dec->tiny_param) != ESP_H264_ERR_OK) {
+        esp_h264_dec_del(dec->tiny_handle);
+        esp_video_codec_free(dec);
+        return ESP_VC_ERR_FAIL;
+    }
+    *out = static_cast<esp_video_dec_handle_t>(dec);
+    return ESP_VC_ERR_OK;
+}
+
+static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
+                                       esp_video_dec_in_frame_t* in,
+                                       esp_video_dec_out_frame_t* out)
+{
+    sw_h264_t* dec = static_cast<sw_h264_t*>(handle);
+    if (dec->open_active) return decode_openh264(dec, in, out);
+
+    if (dec->tiny_pending && dec->last_dec_data == in->data) {
+        const uint32_t need = dec->tiny_out.out_size;
+        if (!out->data || out->size < need) return ESP_VC_ERR_BUF_NOT_ENOUGH;
+        memcpy(out->data, dec->tiny_out.outbuf, need);
+        out->pts = dec->tiny_out.pts;
+        out->dts = dec->tiny_out.dts;
+        out->decoded_size = need;
+        out->frame_type = dec->tiny_pending_idr ? ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_TYPE_P;
+        in->consumed = dec->last_consume_size;
+        dec->tiny_out.out_size = 0;
+        dec->tiny_pending = false;
+        dec->last_dec_data = nullptr;
+        return ESP_VC_ERR_OK;
+    }
+
+    const uint8_t* data = nullptr;
+    size_t size = 0;
+    if (!prepare_annexb(dec, in->data, in->size, &data, &size)) {
+        in->consumed = in->size;
+        out->decoded_size = 0;
+        return ESP_VC_ERR_OK;
+    }
+    cache_h264_params(dec, data, size);
+    const uint8_t current_profile = detect_sps_profile(data, size);
+    if (current_profile) dec->profile_idc = current_profile;
+    esp_h264_dec_in_frame_t tiny_in{};
+    tiny_in.pts = in->pts;
+    tiny_in.raw_data.buffer = const_cast<uint8_t*>(data);
+    tiny_in.raw_data.len = static_cast<uint32_t>(size);
+    const esp_h264_err_t tiny_ret = esp_h264_dec_process(dec->tiny_handle, &tiny_in, &dec->tiny_out);
+    if (tiny_ret != ESP_H264_ERR_OK) {
+        const uint8_t profile = dec->profile_idc;
+        if (profile && profile != 66) {
+            ESP_LOGW(TAG, "tinyH264 rejected profile_idc=%u; switching to OpenH264", profile);
+            if (!open_openh264(dec)) return ESP_VC_ERR_NO_MEMORY;
+            return decode_openh264(dec, in, out);
+        }
+        ESP_LOGE(TAG, "tinyH264 decode failed (%d), SPS profile_idc=%u", static_cast<int>(tiny_ret), profile);
+        return ESP_VC_ERR_FAIL;
+    }
+
+    in->consumed = tiny_in.consume;
+    out->pts = dec->tiny_out.pts;
+    out->dts = dec->tiny_out.dts;
+    out->decoded_size = 0;
+    out->frame_type = ESP_VIDEO_CODEC_FRAME_TYPE_NONE;
+    if (dec->tiny_out.out_size > 0) {
+        const uint32_t need = dec->tiny_out.out_size;
+        if (!out->data || out->size < need) {
+            dec->last_dec_data = in->data;
+            dec->last_consume_size = tiny_in.consume;
+            dec->tiny_pending = true;
+            dec->tiny_pending_idr = dec->tiny_out.frame_type == ESP_H264_FRAME_TYPE_IDR;
+            return ESP_VC_ERR_BUF_NOT_ENOUGH;
+        }
+        memcpy(out->data, dec->tiny_out.outbuf, need);
+        out->decoded_size = need;
+        out->frame_type = dec->tiny_out.frame_type == ESP_H264_FRAME_TYPE_IDR ?
+                          ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_P;

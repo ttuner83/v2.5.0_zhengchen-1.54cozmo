@@ -107,3 +107,86 @@ static uint8_t detect_sps_profile(const uint8_t* data, size_t size)
 
 static void cache_h264_params(sw_h264_t* dec, const uint8_t* data, size_t size)
 {
+    size_t sc_len = 0;
+    size_t sc = find_start_code(data, size, 0, &sc_len);
+    while (sc < size) {
+        const size_t nal = sc + sc_len;
+        size_t next_len = 0;
+        const size_t next = find_start_code(data, size, nal, &next_len);
+        const size_t end = next < size ? next : size;
+        if (nal < end && valid_nal_header(data[nal])) {
+            const uint8_t type = data[nal] & 0x1f;
+            if (type == 7 && end - sc <= 1024) {
+                dec->cached_sps.assign(data + sc, data + end);
+                if (nal + 1 < end) dec->profile_idc = data[nal + 1];
+            } else if (type == 8 && end - sc <= 1024) {
+                dec->cached_pps.assign(data + sc, data + end);
+            }
+        }
+        if (next >= size) break;
+        sc = next;
+        sc_len = next_len;
+    }
+}
+
+static bool prepare_annexb(sw_h264_t* dec, const uint8_t* data, size_t size,
+                           const uint8_t** out_data, size_t* out_size)
+{
+    if (!data || !size || size > 256 * 1024) return false;
+    size_t sc_len = 0;
+    const size_t sc = find_start_code(data, size, 0, &sc_len);
+    if (sc < size) {
+        *out_data = data + sc;
+        *out_size = size - sc;
+        return true;
+    }
+    // Normalize a single raw NAL or common four-byte AVCC length-prefixed NALs.
+    static const uint8_t prefix[] = {0, 0, 0, 1};
+    dec->scratch.clear();
+    if (size > 5) {
+        size_t pos = 0;
+        bool avcc = true;
+        dec->scratch.reserve(size + 16);
+        while (pos + 4 < size) {
+            const uint32_t n = (static_cast<uint32_t>(data[pos]) << 24) |
+                               (static_cast<uint32_t>(data[pos + 1]) << 16) |
+                               (static_cast<uint32_t>(data[pos + 2]) << 8) |
+                               static_cast<uint32_t>(data[pos + 3]);
+            pos += 4;
+            if (!n || n > size - pos || !valid_nal_header(data[pos])) { avcc = false; break; }
+            dec->scratch.insert(dec->scratch.end(), prefix, prefix + sizeof(prefix));
+            dec->scratch.insert(dec->scratch.end(), data + pos, data + pos + n);
+            pos += n;
+        }
+        if (avcc && pos == size && !dec->scratch.empty()) {
+            *out_data = dec->scratch.data();
+            *out_size = dec->scratch.size();
+            return true;
+        }
+        dec->scratch.clear();
+    }
+    if (!valid_nal_header(data[0])) return false;
+    dec->scratch.insert(dec->scratch.end(), prefix, prefix + sizeof(prefix));
+    dec->scratch.insert(dec->scratch.end(), data, data + size);
+    *out_data = dec->scratch.data();
+    *out_size = dec->scratch.size();
+    return true;
+}
+
+static bool open_openh264(sw_h264_t* dec)
+{
+    if (dec->openh264) return true;
+    if (WelsCreateDecoder(&dec->openh264) != 0 || !dec->openh264) {
+        ESP_LOGE(TAG, "OpenH264 decoder allocation failed");
+        dec->openh264 = nullptr;
+        return false;
+    }
+    SDecodingParam param{};
+    param.uiTargetDqLayer = static_cast<unsigned char>(-1);
+    param.eEcActiveIdc = ERROR_CON_SLICE_MV_COPY_CROSS_IDR_FREEZE_RES_CHANGE;
+    param.sVideoProperty.size = sizeof(param.sVideoProperty);
+    param.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_AVC;
+    if (dec->openh264->Initialize(&param) != 0) {
+        ESP_LOGE(TAG, "OpenH264 Initialize failed");
+        WelsDestroyDecoder(dec->openh264);
+        dec->openh264 = nullptr;

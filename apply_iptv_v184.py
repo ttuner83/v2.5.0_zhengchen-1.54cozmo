@@ -518,7 +518,7 @@ old = '''    if (!hls_reader_done_.load()) {
     }
 '''
 new = '''    if (!hls_reader_done_.load()) {
-        ESP_LOGU(TAG, "HLS reader did not stop within %lu ms; keeping extractor/player memory intact", static_cast<unsigned long>(timeout_ms));
+        ESP_LOGW(TAG, "HLS reader did not stop within %lu ms; keeping extractor/player memory intact", static_cast<unsigned long>(timeout_ms));
         return false;
     }
 '''

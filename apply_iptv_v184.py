@@ -90,3 +90,75 @@ static bool NormalizeH264Input(const uint8_t* data, size_t size,
     } else {
         return false;
     }
+            converted.insert(converted.end(), std::begin(kStartCode), std::end(kStartCode));
+            converted.insert(converted.end(), data + pos, data + pos + nal_len);
+            pos += nal_len;
+        }
+        if (avcc_ok && pos == size && !converted.empty()) out.swap(converted);
+        else if (H264ValidNalHeader(data[0])) {
+            // TS elementary stream may expose a single NAL without its start code.
+            out.insert(out.end(), std::begin(kStartCode), std::end(kStartCode));
+            out.insert(out.end(), data, data + size);
+        } else {
+            return false;
+        }
+    } else if (H264ValidNalHeader(data[0])) {
+        out.insert(out.end(), std::begin(kStartCode), std::end(kStartCode));
+        out.insert(out.end(), data, data + size);
+    } else {
+        return false;
+    }
+
+    bool has_sps = false;
+    bool has_pps = false;
+    bool idr = false;
+    size_t pos = 0;
+    while (pos < out.size()) {
+        size_t sc_len = 0;
+        const size_t sc = H264FindStartCode(out.data(), out.size(), pos, &sc_len);
+        if (sc >= out.size()) break;
+        const size_t nal_start = sc + sc_len;
+        size_t next_len = 0;
+        const size_t next_sc = H264FindStartCode(out.data(), out.size(), nal_start, &next_len);
+        size_t nal_end = next_sc < out.size() ? next_sc : out.size();
+        while (nal_end > nal_start && out[nal_end - 1] == 0) --nal_end;
+        if (nal_end > nal_start && H264ValidNalHeader(out[nal_start])) {
+            const uint8_t type = out[nal_start] & 0x1f;
+            if (type == 7) {
+                has_sps = true;
+                if (nal_start + 3 < nal_end) {
+                    ESP_LOGI(TAG, "H.264 SPS profile_idc=%u constraints=0x%02X level_idc=%u",
+                             static_cast<unsigned>(out[nal_start + 1]),
+                             static_cast<unsigned>(out[nal_start + 2]),
+                             static_cast<unsigned>(out[nal_start + 3]));
+                }
+                if (nal_end - sc <= 1024) cached_sps.assign(out.begin() + sc, out.begin() + nal_end);
+            } else if (type == 8) {
+                has_pps = true;
+                if (nal_end - sc <= 1024) cached_pps.assign(out.begin() + sc, out.begin() + nal_end);
+            } else if (type == 5) {
+                idr = true;
+            }
+        }
+        if (next_sc >= out.size()) break;
+        pos = next_sc;
+    }
+
+    // A live HLS join may begin at an IDR after the playlist's SPS/PPS packets.
+    // Reinsert the most recently observed parameter sets before that IDR.
+    if (idr && ((!has_sps && !cached_sps.empty()) || (!has_pps && !cached_pps.empty()))) {
+        std::vector<uint8_t> with_params;
+        with_params.reserve(cached_sps.size() + cached_pps.size() + out.size());
+        if (!has_sps && !cached_sps.empty()) with_params.insert(with_params.end(), cached_sps.begin(), cached_sps.end());
+        if (!has_pps && !cached_pps.empty()) with_params.insert(with_params.end(), cached_pps.begin(), cached_pps.end());
+        with_params.insert(with_params.end(), out.begin(), out.end());
+        out.swap(with_params);
+    }
+    if (was_idr) *was_idr = idr;
+    return !out.empty();
+}
+'''
+if s.count(anchor) != 1:
+    raise SystemExit("Cannot locate HLS constants anchor")
+s = s.replace(anchor, helper, 1)
+render_old = "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 15};"

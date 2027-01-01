@@ -53,7 +53,11 @@ jobs:
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
           test -n "$project_root"
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
-          python "$GITHUB_WORKSPACE/apply_v186.py" "$project_root"
+          if ! python "$GITHUB_WORKSPACE/apply_v186.py" "$project_root"; then
+            echo '--- Remaining IPTV references after patch ---'
+            grep -RniE 'iptv|Iptv' "$project_root/main/boards/zhengchen/1.54tft-wifi" "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3" || true
+            exit 1
+          fi
           python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v186.py"
           if grep -RniE 'iptv|Iptv' "$project_root/main/boards/zhengchen/1.54tft-wifi" "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3"; then
             echo 'ERROR: IPTV code or configuration remains in the Zhengchen build.'

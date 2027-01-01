@@ -188,7 +188,7 @@ jobs:
           grep -Fq 'H.264 SPS profile_idc=' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -Fq 'hls_pending_frame_' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.h"
           grep -Fq '_patch_zhengchen_iptv_h264_decoder()' "$PROJECT_ROOT/scripts/build.py"
-          grep -Fq '0x450000' "$PROJECT_ROOT/partitions/v2/16m_zhengchen_iptv.csv"
+          grep -Fq '0x460000' "$PROJECT_ROOT/partitions/v2/16m_zhengchen_iptv.csv"
           echo "Applied IPTV v184: TinyH264 Baseline + OpenH264 Main/High fallback, SPS/PPS handling and bounded channel teardown"
 
       - name: Package patched source

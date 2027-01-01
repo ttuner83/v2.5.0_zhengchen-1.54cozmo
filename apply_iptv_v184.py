@@ -504,3 +504,67 @@ new_wait = '''    hls_reader_task_ = nullptr;
     hls_pending_valid_ = false;
     if (hls_io_pool_) {
 '''
+if s.count(old_wait) != 1: raise SystemExit("reader postwait cleanup anchor mismatch")
+s = s.replace(old_wait, new_wait, 1)
+old_bad = '''                    if (!is_pending_probe) esp_extractor_release_frame(extractor, &frame);
+                    ++bad_video_frames;
+'''
+new_bad = '''                    if (!is_pending_probe) esp_extractor_release_frame(extractor, &frame);
+                    else hls_pending_frame_.clear();
+                    ++bad_video_frames;
+'''
+if s.count(old_bad) != 1: raise SystemExit("malformed frame cleanup anchor mismatch")
+s = s.replace(old_bad, new_bad, 1)
+old = '''    hls_stop_requested_.store(false);
+    hls_reader_done_.store(true);
+    CloseHlsExtractor();
+'''
+new = '''    hls_stop_requested_.store(false);
+    player_error_.store(false);
+    hls_pending_frame_.clear();
+    hls_pending_valid_ = false;
+    hls_reader_done_.store(true);
+    CloseHlsExtractor();
+'''
+if s.count(old) != 1: raise SystemExit("StartHlsChannel init anchor mismatch")
+s = s.replace(old, new, 1)
+# Change stop wait default safety guard: no forced deinit on active reader.
+old = '''    if (!hls_reader_done_.load()) {
+        ESP_LOGE(TAG, "HLS reader did not stop within %lu ms", static_cast<unsigned long>(timeout_ms));
+        return false;
+    }
+'''
+new = '''    if (!hls_reader_done_.load()) {
+        ESP_LOGU(TAG, "HLS reader did not stop within %lu ms; keeping extractor/player memory intact", static_cast<unsigned long>(timeout_ms));
+        return false;
+    }
+'''
+if s.count(old) != 1: raise SystemExit("reader timeout block mismatch")
+s = s.replace(old, new, 1)
+# 7) Publish error flag on current session reset for native and A paths.
+old = '''    const std::string& channel_name = channels_[index].name;
+'''
+new = '''    player_error_.store(false);
+    const std::string& channel_name = channels_[index].name;
+'''
+if s.count(old) != 1: raise SystemExit("channel name anchor mismatch")
+s = s.replace(old, new, 1)
+
+# Expand the two OTA app slots for the ~170 KB OpenH264 fallback; assets retain 7.125 MB.
+part = root / "partitions/v2/16m_zhengchen_iptv.csv"
+if not part.is_file(): raise SystemExit(f"Missing Zhengchen partition table: {part}")
+part_text = part.read_text(encoding="utf-8")
+old_part = "ota_0,       app,  ota_0,    0x20000,   0x420000,\nota_1,       app,  ota_1,    0x440000,  0x420000,\nassets,      data, spiffs,   0x860000,  0x780000,\n"
+new_part = "ota_0,       app,  ota_0,    0x20000,   0x450000,\nota_1,       app,  ota_1,    0x470000,  0x450000,\nassets,      data, spiffs,   0x8c0000,  0x720000,\n"
+if part_text.count(old_part) != 1: raise SystemExit("Zhengchen IPTV partition layout anchor mismatch")
+part.write_text(part_text.replace(old_part, new_part, 1), encoding="utf-8")
+
+build_py = root / "scripts/build.py"
+if not build_py.is_file(): raise SystemExit(f"Missing build script: {build_py}")
+b = build_py.read_text(encoding="utf-8")
+helper_marker = "def _configure_build(\n"
+helper = 'def _patch_zhengchen_iptv_h264_decoder() -> None:\n    import runpy\n    runpy.run_path("iptv_patches/patch_managed_h264.py")\n\n\n'
+if helper_marker not in b: raise SystemExit("Could not locate _configure_build() in scripts/build.py")
+if "def _patch_zhengchen_iptv_h264_decoder" not in b:
+    b = b.replace(helper_marker, helper + helper_marker, 1)
+call_anchor = "    _patch_zhengchen_iptv_video_renderer()\n    _sync_vscode_target(target)\n"

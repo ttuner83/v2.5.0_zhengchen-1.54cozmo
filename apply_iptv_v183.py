@@ -18,6 +18,8 @@ helper = r'''def _patch_zhengchen_iptv_video_renderer() -> None:
             "refusing to build firmware with the known framebuffer overflow"
         )
     source = renderer.read_text(encoding="utf-8")
+    if "src_rect.width" in source and "src_rect.height" in source:
+        pass  # dimensions are validated by ESP Player before this render element is opened
     old = """        esp_video_render_rect_t disp_rect = src_rect;
         esp_video_render_err_t src_ret = esp_video_render_stream_set_src_rect(video_render->stream_hd, &src_rect);
         esp_video_render_err_t disp_ret = esp_video_render_stream_set_disp_rect(video_render->stream_hd, &disp_rect);

@@ -269,3 +269,88 @@ static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in
             if (param->empty()) continue;
             unsigned char* seed_planes[3] = {};
             SBufferInfo seed_info{};
+            dec->openh264->DecodeFrameNoDelay(param->data(), static_cast<int>(param->size()),
+                                               seed_planes, &seed_info);
+        }
+        dec->open_params_seeded = true;
+    }
+    size_t sc_len = 0;
+    size_t sc = find_start_code(data, size, 0, &sc_len);
+    bool idr = false;
+    bool got_picture = false;
+    SBufferInfo result_info{};
+    unsigned char* result_planes[3] = {};
+    while (sc < size) {
+        const size_t nal_start = sc + sc_len;
+        size_t next_len = 0;
+        const size_t next = find_start_code(data, size, nal_start, &next_len);
+        const size_t nal_end = next < size ? next : size;
+        if (nal_end > sc) {
+            const uint8_t* nal = data + sc;
+            const size_t nal_size = nal_end - sc;
+            if (nal_start < nal_end && (data[nal_start] & 0x1f) == 5) idr = true;
+            unsigned char* planes[3] = {};
+            SBufferInfo info{};
+            const DECODING_STATE state = dec->openh264->DecodeFrameNoDelay(
+                nal, static_cast<int>(nal_size), planes, &info);
+            if (state & dsOutOfMemory) return ESP_VC_ERR_NO_MEMORY;
+            if (state & dsInvalidArgument) return ESP_VC_ERR_INVALID_ARG;
+            if (state & dsDstBufNeedExpan) return ESP_VC_ERR_NO_MEMORY;
+            if (info.iBufferStatus == 1 && planes[0] && planes[1] && planes[2]) {
+                result_info = info;
+                result_planes[0] = planes[0];
+                result_planes[1] = planes[1];
+                result_planes[2] = planes[2];
+                got_picture = true;
+                break;
+            }
+        }
+        if (next >= size) break;
+        sc = next;
+        sc_len = next_len;
+    }
+
+    out->pts = in->pts;
+    out->dts = in->dts;
+    out->decoded_size = 0;
+    out->frame_type = ESP_VIDEO_CODEC_FRAME_TYPE_NONE;
+    if (!got_picture) {
+        in->consumed = in->size;
+        return ESP_VC_ERR_OK;
+    }
+
+    dec->open_info = result_info;
+    dec->open_planes[0] = result_planes[0];
+    dec->open_planes[1] = result_planes[1];
+    dec->open_planes[2] = result_planes[2];
+    dec->open_pending = true;
+    dec->open_pending_idr = idr;
+    dec->open_pending_pts = in->pts;
+    dec->open_pending_dts = in->dts;
+    dec->last_dec_data = in->data;
+    dec->last_consume_size = in->size;
+    esp_vc_err_t ret = copy_open_output(dec, out);
+    if (ret == ESP_VC_ERR_BUF_NOT_ENOUGH) {
+        // Keep the OpenH264 output planes until the caller retries this same input.
+        dec->open_pending = true;
+        dec->last_dec_data = in->data;
+        dec->last_consume_size = in->size;
+        return ret;
+    }
+    if (ret == ESP_VC_ERR_OK) in->consumed = in->size;
+    return ret;
+}
+
+static esp_vc_err_t sw_h264_dec_open(esp_video_dec_cfg_t* cfg, esp_video_dec_handle_t* out)
+{
+    if (IS_SUPPORTED_VIDEO_FMT(cfg->out_fmt, sw_h264_outputs) == false) {
+        ESP_LOGE(TAG, "Unsupported output format %s", esp_video_codec_get_pixel_fmt_str(cfg->out_fmt));
+        return ESP_VC_ERR_NOT_SUPPORTED;
+    }
+    sw_h264_t* dec = video_codec_calloc_struct(sw_h264_t);
+    VIDEO_CODEC_MEM_CHECK(dec);
+    esp_h264_dec_cfg_t tiny_cfg = {.pic_type = ESP_H264_RAW_FMT_I420};
+    if (esp_h264_dec_sw_new(&tiny_cfg, &dec->tiny_handle) != ESP_H264_ERR_OK || !dec->tiny_handle) {
+        esp_video_codec_free(dec);
+        return ESP_VC_ERR_NO_MEMORY;
+    }

@@ -41,8 +41,22 @@ def remove_braced_marker(src, marker, suffix=''):
     if end<len(src) and src[end]=='\n': end+=1
     return src[:start]+src[end:]
 
-# Remove the MCP tool lambda as one balanced block.
-s=remove_braced_marker(s,'mcp.AddTool("self.iptv.control"',');')
+# Remove the complete MCP AddTool call. The first brace after AddTool is
+# PropertyList({ ... }), not the lambda body, so parse from the lambda body.
+marker='mcp.AddTool("self.iptv.control"'
+pos=s.find(marker)
+if pos >= 0:
+    start=s.rfind('\\n',0,pos)+1
+    capture=s.find('[this]',pos)
+    if capture < 0: raise SystemExit('IPTV MCP lambda capture not found')
+    brace=s.find('{',capture)
+    if brace < 0: raise SystemExit('IPTV MCP lambda body not found')
+    end=block_end(s,brace)
+    tail=re.match(r'\\s*\\);',s[end:])
+    if not tail: raise SystemExit('IPTV MCP AddTool terminator not found')
+    end += tail.end()
+    if end < len(s) and s[end]=='\\n': end+=1
+    s=s[:start]+s[end:]
 # Remove legacy voice-stop and physical-button IPTV branches.
 for marker in ('if (radio->iptv_.IsActive())','if (iptv_.IsActive())'):
     while marker in s: s=remove_braced_marker(s,marker)

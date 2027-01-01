@@ -34,7 +34,7 @@ jobs:
           test -s "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
           unzip -t "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
 
-      - name: Unpack source and apply v186 patch
+      - name: Unpack source and apply v187 patch
         shell: bash
         run: |
           set -euo pipefail
@@ -53,11 +53,11 @@ jobs:
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
           test -n "$project_root"
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
-          if ! python "$GITHUB_WORKSPACE/apply_v186.py" "$project_root"; then
+          if ! python "$GITHUB_WORKSPACE/apply_v187.py" "$project_root"; then
             echo 'Applying robust legacy IPTV cleanup pass'
-            python "$GITHUB_WORKSPACE/apply_v186_cleanup.py" "$project_root"
+            python "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$project_root"
           fi
-          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v186.py" "$GITHUB_WORKSPACE/apply_v186_cleanup.py"
+          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py" "$GITHUB_WORKSPACE/apply_v187_cleanup.py"
           if grep -RniE 'iptv|Iptv' "$project_root/main/boards/zhengchen/1.54tft-wifi" "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3"; then
             echo 'ERROR: IPTV code or configuration remains in the Zhengchen build.'
             exit 1
@@ -66,7 +66,7 @@ jobs:
           grep -Fq 'self.drone_map.display' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
           grep -Fq 'partitions/v2/16m.csv' "$project_root/main/boards/zhengchen/1.54tft-wifi/config.json"
           cd "$(dirname "$project_root")"
-          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v186-source.zip" "$(basename "$project_root")"
+          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v187-source.zip" "$(basename "$project_root")"
 
       - name: Verify target board and standard partition table
         shell: bash
@@ -108,8 +108,8 @@ jobs:
       - name: Upload patched source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: zhengchen-1.54tft-wifi-v186-source
-          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v186-source.zip
+          name: zhengchen-1.54tft-wifi-v187-source
+          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v187-source.zip
           if-no-files-found: error
           retention-days: 14
 

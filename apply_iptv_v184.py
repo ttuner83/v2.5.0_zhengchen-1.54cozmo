@@ -608,8 +608,8 @@ cc.write_text(final_source, encoding="utf-8")
 
 # Guard the 240x180 renderer against zero-sized source metadata as well.
 build_text = build_py.read_text(encoding="utf-8")
-fit_anchor = "        uint32_t fit_w = 240;\\n        uint32_t fit_h = 180;\\n"
-fit_new = "        if (src_rect.width == 0 || src_rect.height == 0) { src_rect.width = 368; src_rect.height = 288; }\\n" + fit_anchor
+fit_anchor = "        uint32_t fit_w = 240;\n        uint32_t fit_h = 180;\n"
+fit_new = "        if (src_rect.width == 0 || src_rect.height == 0) { src_rect.width = 368; src_rect.height = 288; }\n" + fit_anchor
 if build_text.count(fit_anchor) == 1:
     build_text = build_text.replace(fit_anchor, fit_new, 1)
 elif fit_new not in build_text:

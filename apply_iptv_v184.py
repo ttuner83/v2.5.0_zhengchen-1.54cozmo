@@ -90,24 +90,6 @@ static bool NormalizeH264Input(const uint8_t* data, size_t size,
     } else {
         return false;
     }
-            converted.insert(converted.end(), std::begin(kStartCode), std::end(kStartCode));
-            converted.insert(converted.end(), data + pos, data + pos + nal_len);
-            pos += nal_len;
-        }
-        if (avcc_ok && pos == size && !converted.empty()) out.swap(converted);
-        else if (H264ValidNalHeader(data[0])) {
-            // TS elementary stream may expose a single NAL without its start code.
-            out.insert(out.end(), std::begin(kStartCode), std::end(kStartCode));
-            out.insert(out.end(), data, data + size);
-        } else {
-            return false;
-        }
-    } else if (H264ValidNalHeader(data[0])) {
-        out.insert(out.end(), std::begin(kStartCode), std::end(kStartCode));
-        out.insert(out.end(), data, data + size);
-    } else {
-        return false;
-    }
 
     bool has_sps = false;
     bool has_pps = false;
@@ -589,3 +571,13 @@ h = h.replace(anchor_h, new_h, 1)
 cc.write_text(s, encoding="utf-8")
 hh.write_text(h, encoding="utf-8")
 print("Applied IPTV v184: hybrid Baseline/Main/High H.264 decode, SPS/PPS normalization, replay probe frame, abortable reader and bounded channel stop")
+
+# Bound UART diagnostics: only print the first twelve video payload headers.
+final_source = cc.read_text(encoding="utf-8")
+old_video_log = "if (!audio_frame) {"
+new_video_log = "if (!audio_frame && video_frames < 12) {"
+if final_source.count(old_video_log) == 1:
+    final_source = final_source.replace(old_video_log, new_video_log, 1)
+elif new_video_log not in final_source:
+    raise SystemExit("Could not bound initial H.264 frame diagnostics")
+cc.write_text(final_source, encoding="utf-8")

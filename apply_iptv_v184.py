@@ -161,4 +161,68 @@ static bool NormalizeH264Input(const uint8_t* data, size_t size,
 if s.count(anchor) != 1:
     raise SystemExit("Cannot locate HLS constants anchor")
 s = s.replace(anchor, helper, 1)
-render_old = "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 15};"
+render_old = "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 15};"if s.count(render_old) != 1: raise SystemExit("video render fps anchor mismatch")
+s = s.replace(render_old, "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 8};", 1)
+
+# 2) Keep the probe frame: it can be the first AUD/SPS/PPS needed by the decoder.
+old = '''    ret = esp_extractor_parse_stream(extractor);
+    if (ret != ESP_EXTRACTOR_ERR_OK) {
+        ESP_LOGE(TAG, "HLS stream parse failed: %d", static_cast<int>(ret));
+        esp_extractor_close(extractor);
+        esp_hls_extractor_io_cfg_deinit(cfg);
+        return false;
+    }
+'''
+new = '''    {
+        std::lock_guard<std::mutex> lock(hls_handle_mutex_);
+        hls_cfg_ = cfg;
+        hls_extractor_ = extractor;
+    }
+    // Publish the handle before parse/probe so a channel switch can abort a
+    // slow network read instead of waiting for the full 15-second probe.
+    ret = esp_extractor_parse_stream(extractor);
+    if (ret != ESP_EXTRACTOR_ERR_OK) {
+        ESP_LOGE(TAG, "HLS stream parse failed: %d", static_cast<int>(ret));
+        CloseHlsExtractor();
+        return false;
+    }
+'''
+if s.count(old) != 1: raise SystemExit("parse_stream block mismatch")
+s = s.replace(old, new, 1)
+# Replace extractor/cfg local cleanup pairs only inside OpenHlsExtractor with owned close.
+start = s.index("bool ZhengchenIptv::OpenHlsExtractor")
+end = s.index("void ZhengchenIptv::CloseHlsExtractor", start)
+chunk = s[start:end]
+chunk = chunk.replace("esp_extractor_close(extractor);\n            esp_hls_extractor_io_cfg_deinit(cfg);", "CloseHlsExtractor();")
+chunk = chunk.replace("esp_extractor_close(extractor);\n        esp_hls_extractor_io_cfg_deinit(cfg);", "CloseHlsExtractor();")
+old_probe = '''    // Discard the probe frame; it has served its purpose of priming PMT discovery.
+    esp_extractor_release_frame(extractor, &probe_frame);
+'''
+new_probe = '''    // Preserve and replay the priming frame. The first video packet may carry
+    // AUD/SPS/PPS required by the H.264 decoder; dropping it loses decoder state.
+    hls_pending_frame_.assign(probe_frame.frame_buffer,
+                              probe_frame.frame_buffer + probe_frame.frame_size);
+    hls_pending_stream_type_ = static_cast<uint8_t>(probe_frame.stream_type);
+    hls_pending_pts_ = probe_frame.pts;
+    hls_pending_valid_ = true;
+    ESP_LOGI(TAG, "Preserved HLS probe frame for decoder: type=%u bytes=%lu pts=%lu",
+             static_cast<unsigned>(hls_pending_stream_type_),
+             static_cast<unsigned long>(hls_pending_frame_.size()),
+             static_cast<unsigned long>(hls_pending_pts_));
+    esp_extractor_release_frame(extractor, &probe_frame);
+'''
+if chunk.count(old_probe) != 1: raise SystemExit("probe release block mismatch")
+chunk = chunk.replace(old_probe, new_probe, 1)
+# Remove final publish; it is now published immediately after open.
+old_final = '''    {
+        std::lock_guard<std::mutex> lock(hls_handle_mutex_);
+        hls_cfg_ = cfg;
+        hls_extractor_ = extractor;
+    }
+    return true;
+'''
+if chunk.count(old_final) != 1: raise SystemExit("final extractor publish block mismatch")
+chunk = chunk.replace(old_final, "    return true;\n", 1)
+s = s[:start] + chunk + s[end:]
+probe_loop = "for (uint32_t waited_ms = 0; waited_ms < 15000; waited_ms += 20) {"
+if s.count(probe_loop) != 1: raise SystemExit("HLS probe loop anchor mismatch")

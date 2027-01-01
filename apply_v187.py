@@ -421,6 +421,21 @@ s=s.replace('''    if (radio_active || radio_ui_visible_) {
         if (long_press) {''')
 p.write_text(s,encoding='utf-8')
 
+# Serialize cross-source handoffs so radio and music workers cannot stop/start each other concurrently.
+p=b/'zhengchen_web_radio.cc'; s=p.read_text(encoding='utf-8')
+if '#include <mutex>' not in s:
+    s=s.replace('#include <atomic>\\n','#include <atomic>\\n#include <mutex>\\n',1)
+if 'std::mutex g_media_switch_mutex;' not in s:
+    s=s.replace('namespace {\\nstruct ApiHttpBuffer', 'namespace {\\nstd::mutex g_media_switch_mutex;\\nstruct ApiHttpBuffer',1)
+for signature in [
+    'void ZhengchenWebRadio::StartRadioNow(int slot) {',
+    'bool ZhengchenWebRadio::PlayMusicSearch(const std::string& song, const std::string& artist, bool add_history, uint32_t playlist_generation) {',
+    'bool ZhengchenWebRadio::ConfirmShortSongPlayback() {'
+]:
+    if signature not in s: raise SystemExit('Missing media switch function: '+signature)
+    s=s.replace(signature,signature+'\\n    std::lock_guard<std::mutex> media_switch_lock(g_media_switch_mutex);',1)
+p.write_text(s,encoding='utf-8')
+
 # Verification: no fake coastline renderer and EQ persistence must not run in the request callback.
 if 'kCrimeaMapImage240' not in (b/'zhengchen_web_radio.cc').read_text(encoding='utf-8'): raise SystemExit('Real Crimea image is not connected')
 if 'ScheduleEqSave(applied)' not in (r/'main/boards/common/esp32_music.cc').read_text(encoding='utf-8'): raise SystemExit('Async EQ persistence missing')

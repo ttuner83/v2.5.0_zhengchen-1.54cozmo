@@ -2,6 +2,12 @@ name: Build Zhengchen 1.54 TFT Wi-Fi from ZIP
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - iptv-source-transfer
+  pull_request:
+    branches:
+      - main
 
 concurrency:
   group: zhengchen-iptv-${{ github.ref }}

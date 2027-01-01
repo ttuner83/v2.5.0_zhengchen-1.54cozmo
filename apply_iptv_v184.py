@@ -360,3 +360,72 @@ reader = r'''void ZhengchenIptv::HlsReaderLoop() {
                                         cached_sps, cached_pps, &idr)) {
                     if (!is_pending_probe) esp_extractor_release_frame(extractor, &frame);
                     ++bad_video_frames;
+                    ESP_LOGW(TAG, "Skipped malformed H.264 frame #%lu (size=%lu)",
+                             static_cast<unsigned long>(bad_video_frames),
+                             static_cast<unsigned long>(frame.frame_size));
+                    if (bad_video_frames >= 12) {
+                        ESP_LOGE(TAG, "Too many malformed H.264 frames; ending this channel safely");
+                        break;
+                    }
+                    continue;
+                }
+                bad_video_frames = 0;
+                submit_data = normalized_video.data();
+                submit_size = static_cast<uint32_t>(normalized_video.size());
+                if (video_frames <= 12 || idr) {
+                    ESP_LOGI(TAG, "H.264 normalized: bytes=%lu SPS=%u PPS=%u IDR=%u",
+                             static_cast<unsigned long>(submit_size),
+                             cached_sps.empty() ? 0U : 1U, cached_pps.empty() ? 0U : 1U, idr ? 1U : 0U);
+                }
+            }
+
+            esp_player_frame_t input{};
+            input.track_type = audio_frame ? ESP_PLAYER_TRACK_TYPE_AUDIO : ESP_PLAYER_TRACK_TYPE_VIDEO;
+            input.data = const_cast<uint8_t*>(submit_data);
+            input.data_len = submit_size;
+            input.pts = frame.pts;
+            esp_player_err_t submit_ret = ESP_PLAYER_ERR_TIMEOUT;
+            // Keep channel changes responsive: each wait is short and abort-aware.
+            for (int retry = 0; retry < 30 && !hls_stop_requested_.load() && !player_error_.load(); ++retry) {
+                submit_ret = esp_player_submit_frame(player_, &input, 100);
+                if (submit_ret != ESP_PLAYER_ERR_TIMEOUT) break;
+                vTaskDelay(pdMS_TO_TICKS(5));
+            }
+            if (!is_pending_probe) esp_extractor_release_frame(extractor, &frame);
+            hls_pending_frame_.clear();
+            if (hls_stop_requested_.load() || player_error_.load()) break;
+            if (submit_ret != ESP_PLAYER_ERR_OK) {
+                ESP_LOGE(TAG, "HLS frame submit failed: %d (audio=%lu video=%lu)",
+                         static_cast<int>(submit_ret), static_cast<unsigned long>(audio_frames),
+                         static_cast<unsigned long>(video_frames));
+                LogIptvHeap("hls-submit-failed");
+                break;
+            }
+            reconnects = 0;
+            continue;
+        }
+        if (read_ret == ESP_EXTRACTOR_ERR_WAITING_OUTPUT) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (read_ret == ESP_EXTRACTOR_ERR_SKIPPED) {
+            ESP_LOGW(TAG, "HLS extractor skipped an oversized frame (pool=%lu)",
+                     static_cast<unsigned long>(kHlsExtractorPoolSize));
+            continue;
+        }
+        if (read_ret == ESP_EXTRACTOR_ERR_EOS) {
+            ESP_LOGI(TAG, "HLS stream reached EOS");
+            if (hls_audio_enabled_) {
+                esp_player_frame_t eos{};
+                eos.track_type = ESP_PLAYER_TRACK_TYPE_AUDIO;
+                eos.eos = true;
+                esp_player_submit_frame(player_, &eos, 100);
+            }
+            if (hls_video_enabled_) {
+                esp_player_frame_t eos{};
+                eos.track_type = ESP_PLAYER_TRACK_TYPE_VIDEO;
+                eos.eos = true;
+                esp_player_submit_frame(player_, &eos, 100);
+            }
+            break;
+        }

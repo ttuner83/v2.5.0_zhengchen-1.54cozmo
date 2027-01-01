@@ -582,3 +582,36 @@ if final_source.count(old_video_log) == 1:
 elif new_video_log not in final_source:
     raise SystemExit("Could not bound initial H.264 frame diagnostics")
 cc.write_text(final_source, encoding="utf-8")
+
+# Supply conservative source geometry if an HLS transport stream has no SPS metadata
+# at probe time. The decoder will report the actual dimensions when SPS is decoded.
+final_source = cc.read_text(encoding="utf-8")
+meta_old = """        video_info.video_info.bitrate = info.bitrate;
+    }
+
+    LogIptvHeap(validate_format ? "hls-reconnect-metadata" : "hls-metadata-ready");"""
+meta_new = """        video_info.video_info.bitrate = info.bitrate;
+        if (video_info.video_info.width == 0 || video_info.video_info.height == 0) {
+            ESP_LOGW(TAG, "HLS extractor reported no dimensions; using 368x288 fallback until H.264 SPS arrives");
+            video_info.video_info.width = 368;
+            video_info.video_info.height = 288;
+        }
+        if (video_info.video_info.fps == 0) video_info.video_info.fps = 8;
+    }
+
+    LogIptvHeap(validate_format ? "hls-reconnect-metadata" : "hls-metadata-ready");"""
+if final_source.count(meta_old) == 1:
+    final_source = final_source.replace(meta_old, meta_new, 1)
+elif meta_new not in final_source:
+    raise SystemExit("Could not add HLS zero-dimension fallback")
+cc.write_text(final_source, encoding="utf-8")
+
+# Guard the 240x180 renderer against zero-sized source metadata as well.
+build_text = build_py.read_text(encoding="utf-8")
+fit_anchor = "        uint32_t fit_w = 240;\\n        uint32_t fit_h = 180;\\n"
+fit_new = "        if (src_rect.width == 0 || src_rect.height == 0) { src_rect.width = 368; src_rect.height = 288; }\\n" + fit_anchor
+if build_text.count(fit_anchor) == 1:
+    build_text = build_text.replace(fit_anchor, fit_new, 1)
+elif fit_new not in build_text:
+    raise SystemExit("Could not guard zero-sized source rect in renderer helper")
+build_py.write_text(build_text, encoding="utf-8")

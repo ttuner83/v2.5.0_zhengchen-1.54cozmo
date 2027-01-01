@@ -240,7 +240,11 @@ static esp_vc_err_t copy_open_output(sw_h264_t* dec, esp_video_dec_out_frame_t* 
     out->decoded_size = needed;
     out->frame_type = dec->open_pending_idr ? ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_TYPE_P;
     dec->open_pending = false;
-    dec->last_dec_data =static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in,
+    dec->last_dec_data = nullptr;
+    return ESP_VC_ERR_OK;
+}
+
+static esp_vc_err_t decode_openh264(sw_h264_t* dec, esp_video_dec_in_frame_t* in,
                                     esp_video_dec_out_frame_t* out)
 {
     if (dec->open_pending && dec->last_dec_data == in->data) {
@@ -340,9 +344,6 @@ static esp_vc_err_t copy_open_output(sw_h264_t* dec, esp_video_dec_out_frame_t* 
         return ret;
     }
     if (ret == ESP_VC_ERR_OK) in->consumed = in->size;
-    return ret;
-}
-consumed = in->size;
     return ret;
 }
 

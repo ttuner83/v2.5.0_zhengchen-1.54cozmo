@@ -407,7 +407,7 @@ static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
     tiny_in.raw_data.buffer = const_cast<uint8_t*>(data);
     tiny_in.raw_data.len = static_cast<uint32_t>(size);
     const esp_h264_err_t tiny_ret = esp_h264_dec_process(dec->tiny_handle, &tiny_in, &dec->tiny_out);
-    if (tiny_ret == ESP_H264_ERR_OVERFLOW) return ESP_VC_ERR_NO_MEMORY;
+    if (tiny_ret == ESP_H264_ERR_OVERFLOW || tiny_ret == ESP_H264_ERR_MEM) return ESP_VC_ERR_NO_MEMORY;
     if (tiny_ret != ESP_H264_ERR_OK) {
         const uint8_t profile = dec->profile_idc;
         if (profile && profile != 66) {

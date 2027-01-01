@@ -19,6 +19,7 @@
 #define TYPICAL_DECODE_WIDTH   368
 #define TYPICAL_DECODE_HEIGHT  288
 #define TYPICAL_DECODE_FPS     7
+#define TYPICAL_FPS_REFER_FREQ 240
 #define MAX_DECODE_WIDTH       640
 #define MAX_DECODE_HEIGHT      480
 
@@ -61,7 +62,7 @@ static esp_vc_err_t sw_h264_dec_get_caps(esp_video_dec_caps_t* caps)
     caps->out_fmt_num = ELEMENTS_OF(sw_h264_outputs);
     caps->typical_res.width = TYPICAL_DECODE_WIDTH;
     caps->typical_res.height = TYPICAL_DECODE_HEIGHT;
-    caps->typical_fps = TYPICAL_DECODE_FPS;
+    caps->typical_fps = video_codec_calc_typical_fps(TYPICAL_DECODE_FPS, TYPICAL_FPS_REFER_FREQ);
     caps->max_res.width = MAX_DECODE_WIDTH;
     caps->max_res.height = MAX_DECODE_HEIGHT;
     return ESP_VC_ERR_OK;
@@ -401,6 +402,7 @@ static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
     tiny_in.raw_data.buffer = const_cast<uint8_t*>(data);
     tiny_in.raw_data.len = static_cast<uint32_t>(size);
     const esp_h264_err_t tiny_ret = esp_h264_dec_process(dec->tiny_handle, &tiny_in, &dec->tiny_out);
+    if (tiny_ret == ESP_H264_ERR_OVERFLOW) return ESP_VC_ERR_NO_MEMORY;
     if (tiny_ret != ESP_H264_ERR_OK) {
         const uint8_t profile = dec->profile_idc;
         if (profile && profile != 66) {
@@ -412,7 +414,6 @@ static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
         return ESP_VC_ERR_FAIL;
     }
 
-    in->consumed = tiny_in.consume;
     out->pts = dec->tiny_out.pts;
     out->dts = dec->tiny_out.dts;
     out->decoded_size = 0;
@@ -429,8 +430,11 @@ static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
         memcpy(out->data, dec->tiny_out.outbuf, need);
         out->decoded_size = need;
         out->frame_type = dec->tiny_out.frame_type == ESP_H264_FRAME_TYPE_IDR ?
-                          ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_P;
+                          ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_TYPE_P;
         dec->tiny_out.out_size = 0;
+        in->consumed = tiny_in.consume;
+    } else {
+        in->consumed = tiny_in.consume;
     }
     return ESP_VC_ERR_OK;
 }
@@ -442,10 +446,10 @@ static esp_vc_err_t sw_h264_dec_get_frame_info(esp_video_dec_handle_t handle,
     if (dec->open_active) {
         info->res.width = dec->width;
         info->res.height = dec->height;
-        return dec->width && dec->height ? ESP_VC_ERR_OK : ESP_VC_ERR_INVALID_STATE;
+        return ESP_VC_ERR_OK;
     }
     esp_h264_resolution_t res{};
-    if (esp_h264_dec_get_resolution(dec->tiny_param, &res) != ESP_H264_ERR_OK) return ESP_VC_ERR_INVALID_STATE;
+    esp_h264_dec_get_resolution(dec->tiny_param, &res);
     info->res.width = res.width;
     info->res.height = res.height;
     return ESP_VC_ERR_OK;

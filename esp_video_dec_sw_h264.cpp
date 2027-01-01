@@ -197,6 +197,7 @@ static bool open_openh264(sw_h264_t* dec)
     dec->open_active = true;
     ESP_LOGW(TAG, "Using OpenH264 fallback for Main/High profile stream");
     if (dec->tiny_handle) {
+        esp_h264_dec_close(dec->tiny_handle);
         esp_h264_dec_del(dec->tiny_handle);
         dec->tiny_handle = nullptr;
         dec->tiny_param = nullptr;

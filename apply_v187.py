@@ -409,6 +409,18 @@ s=s.replace('''    if (radio_active || radio_ui_visible_) {
         if (long_press) {''')
 p.write_text(s,encoding='utf-8')
 
+# Keep source routing observable; short press changes volume, long press changes station/song.
+p=b/'zhengchen_web_radio.cc'; s=p.read_text(encoding='utf-8')
+s=s.replace('''    if (music_active || music_ui_visible_) {
+        if (long_press) {''','''    if (music_active || music_ui_visible_) {
+        ESP_LOGI(TAG, "Physical key routed to music: %s / %s", up ? "UP" : "DOWN", long_press ? "long-track" : "short-volume");
+        if (long_press) {''')
+s=s.replace('''    if (radio_active || radio_ui_visible_) {
+        if (long_press) {''','''    if (radio_active || radio_ui_visible_) {
+        ESP_LOGI(TAG, "Physical key routed to radio: %s / %s", up ? "UP" : "DOWN", long_press ? "long-station" : "short-volume");
+        if (long_press) {''')
+p.write_text(s,encoding='utf-8')
+
 # Verification: no fake coastline renderer and EQ persistence must not run in the request callback.
 if 'kCrimeaMapImage240' not in (b/'zhengchen_web_radio.cc').read_text(encoding='utf-8'): raise SystemExit('Real Crimea image is not connected')
 if 'ScheduleEqSave(applied)' not in (r/'main/boards/common/esp32_music.cc').read_text(encoding='utf-8'): raise SystemExit('Async EQ persistence missing')

@@ -58,6 +58,12 @@ hs=h.read_text(encoding='utf-8')
 hs=re.sub(r'(?m)^\s*(?:static\s+)?esp_err_t\s+(?:Iptv(?:Play|Stop)?Handler|HandleIptv(?:Play|Stop)?)\s*\([^;]*;\s*\n','',hs)
 h.write_text(hs,encoding='utf-8')
 p.write_text(s,encoding='utf-8')
-remaining=re.findall(r'iptv_|Iptv(?:Handler|PlayHandler|StopHandler)|HandleIptv',s,re.I)
-if remaining: raise SystemExit('Legacy IPTV references remain in zhengchen_web_radio.cc: '+str(len(remaining)))
+remaining=list(re.finditer(r'iptv_|Iptv(?:Handler|PlayHandler|StopHandler)|HandleIptv',s,re.I))
+if remaining:
+    lines=s.splitlines()
+    details=[]
+    for m in remaining:
+        line=s.count('\\n',0,m.start())+1
+        details.append(f"{line}: {lines[line-1].strip()}")
+    raise SystemExit('Legacy IPTV references remain in zhengchen_web_radio.cc:\\n'+'\\n'.join(details))
 print('Removed remaining IPTV MCP, voice and HTTP handler code from Zhengchen radio source.')

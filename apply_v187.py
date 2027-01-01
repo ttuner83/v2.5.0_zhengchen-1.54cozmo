@@ -55,7 +55,7 @@ p=r/'main/features/music/esp32_radio.cc'; s=p.read_text(encoding='utf-8')
 anchor='                if (!out_pcm->empty() && !assistant_owns_output) {\n                    app.GetAudioService().NotifyExternalOutputActivity();'
 if 'Esp32Music::ApplyEq(*out_pcm' not in s:
     if s.count(anchor)!=1: raise SystemExit('radio PCM output anchor missing')
-    s=s.replace(anchor,'                if (!out_pcm->empty() && !assistant_owns_output) {\n                    Esp32Music::ApplyEq(*out_pcm, codec->output_sample_rate(), 1);\n                    app.GetAudioService().NotifyExternalOutputActivity();',1)
+    s=s.replace(anchor,'                if (!out_pcm->empty() && !assistant_owns_output) {\n                    Esp32Music::ApplyEq(*out_pcm, codec->output_sample_rate(), codec->output_channels());\n                    app.GetAudioService().NotifyExternalOutputActivity();',1)
 p.write_text(s,encoding='utf-8')
 # Add a live 240x240 map overlay; original Argus point coordinates are scaled with the coastline.
 p=r/'main/features/drone_map/drone_map.h'; s=p.read_text(encoding='utf-8')
@@ -233,8 +233,11 @@ old='''void Esp32Music::SetEqBands(const std::array<int, 6>& bands) {
 }'''
 new='''void Esp32Music::SetEqBands(const std::array<int, 6>& bands) {
     std::array<int,6> applied{};
-    for (int i=0;i<6;++i) { applied[i]=std::max(-12,std::min(12,bands[i])); g_music_eq_db[i].store(applied[i]); }
-    g_music_eq_loaded.store(true);
+    {
+        std::lock_guard<std::mutex> eq_lock(g_eq_mutex);
+        for (int i=0;i<6;++i) { applied[i]=std::max(-12,std::min(12,bands[i])); g_music_eq_db[i].store(applied[i]); }
+        g_music_eq_loaded.store(true);
+    }
     ScheduleEqSave(applied);
     ESP_LOGI(TAG, "EQ bands replaced: %d,%d,%d,%d,%d,%d dB",
              applied[0],applied[1],applied[2],applied[3],applied[4],applied[5]);
@@ -392,6 +395,18 @@ s=s.replace('''            ESP_LOGE(TAG, "Could not create station-switch task; 
             const int requested = pending_station_slot_.exchange(-1);
             if (requested >= 0) StartRadioNow(requested);''',
 '''            ESP_LOGE(TAG, "Could not create station-switch worker; request retained without blocking the caller");''')
+p.write_text(s,encoding='utf-8')
+
+# Keep the source routing observable; short=volume and long=previous/next.
+p=b/'zhengchen_web_radio.cc'; s=p.read_text(encoding='utf-8')
+s=s.replace('''    if (music_active || music_ui_visible_) {
+        if (long_press) {''','''    if (music_active || music_ui_visible_) {
+        ESP_LOGI(TAG, "Physical key routed to music: %s / %s", up ? "UP" : "DOWN", long_press ? "long-track" : "short-volume");
+        if (long_press) {''')
+s=s.replace('''    if (radio_active || radio_ui_visible_) {
+        if (long_press) {''','''    if (radio_active || radio_ui_visible_) {
+        ESP_LOGI(TAG, "Physical key routed to radio: %s / %s", up ? "UP" : "DOWN", long_press ? "long-station" : "short-volume");
+        if (long_press) {''')
 p.write_text(s,encoding='utf-8')
 
 # Verification: no fake coastline renderer and EQ persistence must not run in the request callback.

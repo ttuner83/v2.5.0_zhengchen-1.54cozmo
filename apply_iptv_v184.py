@@ -226,3 +226,72 @@ chunk = chunk.replace(old_final, "    return true;\n", 1)
 s = s[:start] + chunk + s[end:]
 probe_loop = "for (uint32_t waited_ms = 0; waited_ms < 15000; waited_ms += 20) {"
 if s.count(probe_loop) != 1: raise SystemExit("HLS probe loop anchor mismatch")
+s = s.replace(probe_loop, "for (uint32_t waited_ms = 0; waited_ms < 15000 && !hls_stop_requested_.load(); waited_ms += 20) {", 1)
+
+# 3) Bounded player stop: stop PREPARING immediately; never wait six seconds first.
+start = s.index("bool ZhengchenIptv::StopPlayerAndWait")
+end = s.index("bool ZhengchenIptv::OpenHlsExtractor", start)
+stop_func = r'''bool ZhengchenIptv::StopPlayerAndWait(uint32_t prepare_wait_ms) {
+    (void)prepare_wait_ms;
+    if (!player_) return true;
+    esp_player_state_t state = ESP_PLAYER_STATE_IDLE;
+    if (esp_player_get_state(player_, &state) != ESP_PLAYER_ERR_OK) {
+        ESP_LOGW(TAG, "Could not query player state before stop");
+        return false;
+    }
+    ESP_LOGI(TAG, "Immediate player stop: state=%d active=%d", static_cast<int>(state), (int)active_.load());
+    if (state == ESP_PLAYER_STATE_IDLE || state == ESP_PLAYER_STATE_STOPPED ||
+        state == ESP_PLAYER_STATE_FINISHED || state == ESP_PLAYER_STATE_ERROR) return true;
+    const esp_player_err_t stop_err = esp_player_stop(player_);
+    if (stop_err != ESP_PLAYER_ERR_OK) {
+        ESP_LOGW(TAG, "esp_player_stop failed: %d", static_cast<int>(stop_err));
+        return false;
+    }
+    for (uint32_t waited = 0; waited < 3000; waited += 50) {
+        if (esp_player_get_state(player_, &state) != ESP_PLAYER_ERR_OK) break;
+        if (state == ESP_PLAYER_STATE_STOPPED || state == ESP_PLAYER_STATE_FINISHED ||
+            state == ESP_PLAYER_STATE_ERROR || state == ESP_PLAYER_STATE_IDLE) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    ESP_LOGW(TAG, "Player did not reach terminal state after 3 seconds (state=%d)", static_cast<int>(state));
+    return false;
+}
+
+'''
+s = s[:start] + stop_func + s[end:]
+
+# 4) Player errors are terminal for the current channel; the next channel may recover.
+old = '''            case ESP_PLAYER_EVENT_ERROR:
+                // Keep the IPTV page awake so the user can retry/switch channels.
+                self->active_.store(true);
+                Application::GetInstance().GetAudioService().SetExternalOutputActive(false);
+                ZhengchenWebRadio::UpdateWifiPowerSave();
+                self->SetUi(true, "Ошибка потока");
+                break;
+'''
+new = '''            case ESP_PLAYER_EVENT_ERROR:
+                // Do not keep a failed decoder session marked as active.
+                self->player_error_.store(true);
+                self->active_.store(false);
+                Application::GetInstance().GetAudioService().SetExternalOutputActive(false);
+                ZhengchenWebRadio::UpdateWifiPowerSave();
+                self->SetUi(true, "Ошибка потока — переключите канал");
+                break;
+'''
+if s.count(old) != 1: raise SystemExit("PlayerEvent ERROR case mismatch")
+s = s.replace(old, new, 1)
+
+# 5) Reader: replay probe, normalize H.264 framing, cache SPS/PPS, stop quickly.
+start = s.index("void ZhengchenIptv::HlsReaderLoop()")
+end = s.index("bool ZhengchenIptv::StopHlsReaderAndWait", start)
+reader = r'''void ZhengchenIptv::HlsReaderLoop() {
+    unsigned reconnects = 0;
+    uint32_t audio_frames = 0;
+    uint32_t video_frames = 0;
+    uint32_t bad_video_frames =0;
+    uint32_t last_heap_log_ms = 0;
+    std::vector<uint8_t> normalized_video;
+    std::vector<uint8_t> cached_sps;

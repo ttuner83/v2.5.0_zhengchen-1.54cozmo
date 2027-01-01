@@ -538,7 +538,7 @@ part = root / "partitions/v2/16m_zhengchen_iptv.csv"
 if not part.is_file(): raise SystemExit(f"Missing Zhengchen partition table: {part}")
 part_text = part.read_text(encoding="utf-8")
 old_part = "ota_0,       app,  ota_0,    0x20000,   0x420000,\nota_1,       app,  ota_1,    0x440000,  0x420000,\nassets,      data, spiffs,   0x860000,  0x780000,\n"
-new_part = "ota_0,       app,  ota_0,    0x20000,   0x450000,\nota_1,       app,  ota_1,    0x470000,  0x450000,\nassets,      data, spiffs,   0x8c0000,  0x720000,\n"
+new_part = "ota_0,       app,  ota_0,    0x20000,   0x460000,\nota_1,       app,  ota_1,    0x480000,  0x460000,\nassets,      data, spiffs,   0x8e0000,  0x700000,\n"
 if part_text.count(old_part) != 1: raise SystemExit("Zhengchen IPTV partition layout anchor mismatch")
 part.write_text(part_text.replace(old_part, new_part, 1), encoding="utf-8")
 

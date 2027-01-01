@@ -568,3 +568,24 @@ if helper_marker not in b: raise SystemExit("Could not locate _configure_build()
 if "def _patch_zhengchen_iptv_h264_decoder" not in b:
     b = b.replace(helper_marker, helper + helper_marker, 1)
 call_anchor = "    _patch_zhengchen_iptv_video_renderer()\n    _sync_vscode_target(target)\n"
+call_new = "    _patch_zhengchen_iptv_video_renderer()\n    _patch_zhengchen_iptv_h264_decoder()\n    _run_idf(\"reconfigure\", preview=preview)\n    _sync_vscode_target(target)\n"
+if call_anchor in b:
+    b = b.replace(call_anchor, call_new, 1)
+elif "    _patch_zhengchen_iptv_h264_decoder()" not in b:
+    raise SystemExit("Could not wire H.264 patch after component resolution")
+build_py.write_text(b, encoding="utf-8")
+
+# Header fields.
+anchor_h = "    std::atomic<bool> hls_stop_requested_{false};\n"
+new_h = anchor_h + '''    std::atomic<bool> player_error_{false};
+    std::vector<uint8_t> hls_pending_frame_;
+    uint8_t hls_pending_stream_type_ = 0;
+    uint32_t hls_pending_pts_ = 0;
+    bool hls_pending_valid_ = false;
+'''
+if h.count(anchor_h) != 1: raise SystemExit("header state anchor mismatch")
+h = h.replace(anchor_h, new_h, 1)
+
+cc.write_text(s, encoding="utf-8")
+hh.write_text(h, encoding="utf-8")
+print("Applied IPTV v184: hybrid Baseline/Main/High H.264 decode, SPS/PPS normalization, replay probe frame, abortable reader and bounded channel stop")

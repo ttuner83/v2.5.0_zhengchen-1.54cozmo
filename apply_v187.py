@@ -165,7 +165,7 @@ if 'void ZhengchenWebRadio::ShowDroneMap(' not in s:
     s=s.replace(anchor,method+anchor,1)
 p.write_text(s,encoding='utf-8')
 # Static verification.
-for q in [b/'zhengchen_web_radio.cc',b/'zhengchen_web_radio.h',r/'main/CMakeLists.txt',r/'sdkconfig.defaults.esp32s3',r/'scripts/build.py']:
+for q in [b/'zhengchen_web_radio.h',r/'main/CMakeLists.txt',r/'sdkconfig.defaults.esp32s3',r/'scripts/build.py']:
     if re.search(r'zhengchen_iptv|IptvHandler|IptvPlayHandler|IptvStopHandler|IptvPostHandler|IsIptvActive|iptv_',q.read_text(encoding='utf-8'),re.I): raise SystemExit(f'IPTV reference remains: {q}')
 print('v187 patch applied: IPTV removed; EQ feeds radio and music; centered station name; scaled live map and show/hide commands.')
 

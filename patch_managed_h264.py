@@ -24,7 +24,7 @@ new = '''if(CONFIG_VIDEO_DECODER_SW_H264_SUPPORT)
 endif()
 '''
 if old in text:
-    cmake.write_text(text.replace(old, new, 1), encoding="utf-8")
+    text = text.replace(old, new, 1)
 elif 'src/decoder/esp_video_dec_sw_h264.cpp' not in text or 'COMPONENT_REQUIRES openh264' not in text:
     raise SystemExit("Unexpected esp_video_codec CMakeLists layout; cannot safely add OpenH264 dependency")
 reg_start = text.find("idf_component_register(")
@@ -40,5 +40,6 @@ if priv_pos >= 0:
 else:
     insert_at = reg_start + len("idf_component_register(")
     text = text[:insert_at] + "\n    PRIV_REQUIRES openh264" + text[insert_at:]
+cmake.write_text(text, encoding="utf-8")
 source.write_text(patch_source.read_text(encoding="utf-8"), encoding="utf-8")
 print("Patched esp_video_codec: TinyH264 retained for Baseline; OpenH264 fallback enabled for Main/High")

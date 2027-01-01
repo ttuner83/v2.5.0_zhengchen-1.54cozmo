@@ -143,7 +143,8 @@ static bool NormalizeH264Input(const uint8_t* data, size_t size,
 if s.count(anchor) != 1:
     raise SystemExit("Cannot locate HLS constants anchor")
 s = s.replace(anchor, helper, 1)
-render_old = "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 15};"if s.count(render_old) != 1: raise SystemExit("video render fps anchor mismatch")
+render_old = "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 15};"
+if s.count(render_old) != 1: raise SystemExit("video render fps anchor mismatch")
 s = s.replace(render_old, "esp_video_render_cfg_t render_cfg = {.pool = video_pool_, .fps = 8};", 1)
 
 # 2) Keep the probe frame: it can be the first AUD/SPS/PPS needed by the decoder.

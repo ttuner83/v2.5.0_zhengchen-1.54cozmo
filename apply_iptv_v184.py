@@ -295,3 +295,68 @@ reader = r'''void ZhengchenIptv::HlsReaderLoop() {
     uint32_t last_heap_log_ms = 0;
     std::vector<uint8_t> normalized_video;
     std::vector<uint8_t> cached_sps;
+    std::vector<uint8_t> cached_pps;
+    normalized_video.reserve(32 * 1024);
+    LogIptvHeap("hls-reader-start");
+
+    while (!hls_stop_requested_.load() && !player_error_.load()) {
+        esp_extractor_handle_t extractor = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(hls_handle_mutex_);
+            extractor = hls_extractor_;
+        }
+        if (!extractor) break;
+
+        esp_extractor_frame_info_t frame{};
+        bool is_pending_probe = false;
+        esp_extractor_err_t read_ret = ESP_EXTRACTOR_ERR_OK;
+        if (hls_pending_valid_ && !hls_pending_frame_.empty()) {
+            is_pending_probe = true;
+            frame.stream_type = static_cast<esp_extractor_stream_type_t>(hls_pending_stream_type_);
+            frame.frame_buffer = hls_pending_frame_.data();
+            frame.frame_size = static_cast<uint32_t>(hls_pending_frame_.size());
+            frame.pts = hls_pending_pts_;
+            hls_pending_valid_ = false;
+            ESP_LOGI(TAG, "Submitting preserved HLS probe frame first");
+        } else {
+            read_ret = esp_extractor_read_frame(extractor, &frame);
+        }
+
+        const uint32_t now_ms = static_cast<uint32_t>(esp_log_timestamp());
+        if (now_ms - last_heap_log_ms >= 10000) {
+            LogIptvHeap("hls-reader-running");
+            last_heap_log_ms = now_ms;
+        }
+        if (read_ret == ESP_EXTRACTOR_ERR_OK) {
+            if (!frame.frame_buffer || frame.frame_size == 0) {
+                if (!is_pending_probe) esp_extractor_release_frame(extractor, &frame);
+                ESP_LOGW(TAG, "HLS extractor returned an empty frame");
+                continue;
+            }
+            const bool audio_frame = frame.stream_type == ESP_EXTRACTOR_STREAM_TYPE_AUDIO;
+            if (audio_frame && audio_frames < 3) {
+                ESP_LOGI(TAG, "A_HLS_EXTRACTOR audio frame #%lu bytes=%lu pts=%lu",
+                         static_cast<unsigned long>(audio_frames + 1),
+                         static_cast<unsigned long>(frame.frame_size),
+                         static_cast<unsigned long>(frame.pts));
+            }
+            if (!audio_frame) {
+                char hex[49] = {};
+                const size_t dump = std::min<size_t>(16, frame.frame_size);
+                for (size_t i = 0; i < dump; ++i)
+                    snprintf(hex + i * 3, sizeof(hex) - i * 3, "%02X ", frame.frame_buffer[i]);
+                ESP_LOGI(TAG, "A_HLS_EXTRACTOR video #%lu bytes=%lu pts=%lu head=%s",
+                         static_cast<unsigned long>(video_frames + 1),
+                         static_cast<unsigned long>(frame.frame_size),
+                         static_cast<unsigned long>(frame.pts), hex);
+            }
+            if (audio_frame) ++audio_frames; else ++video_frames;
+
+            const uint8_t* submit_data = frame.frame_buffer;
+            uint32_t submit_size = frame.frame_size;
+            bool idr = false;
+            if (!audio_frame && hls_video_info_.video_info.format == ESP_EXTRACTOR_VIDEO_FORMAT_H264) {
+                if (!NormalizeH264Input(frame.frame_buffer, frame.frame_size, normalized_video,
+                                        cached_sps, cached_pps, &idr)) {
+                    if (!is_pending_probe) esp_extractor_release_frame(extractor, &frame);
+                    ++bad_video_frames;

@@ -430,3 +430,72 @@ static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
         out->decoded_size = need;
         out->frame_type = dec->tiny_out.frame_type == ESP_H264_FRAME_TYPE_IDR ?
                           ESP_VIDEO_CODEC_FRAME_TYPE_IDR : ESP_VIDEO_CODEC_FRAME_P;
+        dec->tiny_out.out_size = 0;
+    }
+    return ESP_VC_ERR_OK;
+}
+
+static esp_vc_err_t sw_h264_dec_get_frame_info(esp_video_dec_handle_t handle,
+                                               esp_video_codec_frame_info_t* info)
+{
+    sw_h264_t* dec = static_cast<sw_h264_t*>(handle);
+    if (dec->open_active) {
+        info->res.width = dec->width;
+        info->res.height = dec->height;
+        return dec->width && dec->height ? ESP_VC_ERR_OK : ESP_VC_ERR_INVALID_STATE;
+    }
+    esp_h264_resolution_t res{};
+    if (esp_h264_dec_get_resolution(dec->tiny_param, &res) != ESP_H264_ERR_OK) return ESP_VC_ERR_INVALID_STATE;
+    info->res.width = res.width;
+    info->res.height = res.height;
+    return ESP_VC_ERR_OK;
+}
+
+static esp_vc_err_t sw_h264_dec_set(esp_video_dec_handle_t, esp_video_dec_set_type_t, void*, uint32_t)
+{
+    return ESP_VC_ERR_NOT_SUPPORTED;
+}
+
+static esp_vc_err_t sw_h264_dec_close(esp_video_dec_handle_t handle)
+{
+    sw_h264_t* dec = static_cast<sw_h264_t*>(handle);
+    if (!dec) return ESP_VC_ERR_INVALID_ARG;
+    if (dec->tiny_handle) {
+        esp_h264_dec_close(dec->tiny_handle);
+        esp_h264_dec_del(dec->tiny_handle);
+        dec->tiny_handle = nullptr;
+    }
+    if (dec->openh264) {
+        dec->openh264->Uninitialize();
+        WelsDestroyDecoder(dec->openh264);
+        dec->openh264 = nullptr;
+    }
+    esp_video_codec_free(dec);
+    return ESP_VC_ERR_OK;
+}
+
+esp_vc_err_t esp_video_dec_register_sw_h264(void)
+{
+    esp_video_codec_desc_t desc = {
+        .codec_type = ESP_VIDEO_CODEC_TYPE_H264,
+        .codec_cc = ESP_VIDEO_DEC_SW_H264_TAG,
+    };
+    const static esp_video_dec_ops_t ops = {
+        .get_caps = sw_h264_dec_get_caps,
+        .open = sw_h264_dec_open,
+        .decode = sw_h264_dec_decode,
+        .get_frame_info = sw_h264_dec_get_frame_info,
+        .set = sw_h264_dec_set,
+        .close = sw_h264_dec_close,
+    };
+    return esp_video_dec_register(&desc, &ops);
+}
+
+esp_vc_err_t esp_video_dec_unregister_sw_h264(void)
+{
+    esp_video_codec_desc_t desc = {
+        .codec_type = ESP_VIDEO_CODEC_TYPE_H264,
+        .codec_cc = ESP_VIDEO_DEC_SW_H264_TAG,
+    };
+    return esp_video_dec_unregister(&desc);
+}

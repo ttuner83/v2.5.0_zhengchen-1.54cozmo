@@ -429,3 +429,78 @@ reader = r'''void ZhengchenIptv::HlsReaderLoop() {
             }
             break;
         }
+        if (hls_stop_requested_.load() || player_error_.load() || read_ret == ESP_EXTRACTOR_ERR_ABORTED) break;
+
+        ESP_LOGW(TAG, "HLS read failed: %d; reconnect attempt %u (audio=%lu video=%lu)",
+                 static_cast<int>(read_ret), reconnects + 1,
+                 static_cast<unsigned long>(audio_frames), static_cast<unsigned long>(video_frames));
+        LogIptvHeap("hls-read-failed");
+        CloseHlsExtractor();
+        if (++reconnects > 5) {
+            ESP_LOGE(TAG, "HLS reconnect limit reached");
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(250U * reconnects));
+        if (hls_stop_requested_.load()) break;
+        if (!OpenHlsExtractor(hls_url_, true)) continue;
+        ESP_LOGI(TAG, "HLS extractor reconnected; replaying priming frame");
+    }
+
+    if (!hls_stop_requested_.load()) {
+        active_.store(false);
+        SetUi(true, player_error_.load() ? "Ошибка декодера — переключите канал" : "Поток прерван");
+        Application::GetInstance().GetAudioService().SetExternalOutputActive(false);
+        ZhengchenWebRadio::UpdateWifiPowerSave();
+    }
+    ESP_LOGI(TAG, "A_HLS_EXTRACTOR reader ended: audio_frames=%lu video_frames=%lu bad_video=%lu",
+             static_cast<unsigned long>(audio_frames), static_cast<unsigned long>(video_frames),
+             static_cast<unsigned long>(bad_video_frames));
+    hls_reader_done_.store(true);
+}
+
+'''
+s = s[:start] + reader + s[end:]
+
+# 6) Short abort wait and bounded submit; clear channel state on each start.
+s = s.replace("StopHlsReaderAndWait(15000)", "StopHlsReaderAndWait(3500)")
+s = s.replace("if (!StopHlsReaderAndWait(3500)) {", "if (!StopHlsReaderAndWait(3500)) {")
+s = s.replace("if (!StopPlayerAndWait(6000)) {", "if (!StopPlayerAndWait(0)) {")
+s = s.replace("    StopPlayerAndWait(6000);", "    StopPlayerAndWait(0);")
+old_release = '''void ZhengchenIptv::ReleasePlayer() {
+    StopHlsReaderAndWait(3500);
+    if (player_) { esp_player_set_event_cb(player_, nullptr, nullptr); esp_player_deinit(player_); player_ = nullptr; }
+'''
+new_release = '''void ZhengchenIptv::ReleasePlayer() {
+    // A reader task owns `this`; never free shared resources while it can still
+    // touch the extractor. Stop decoder input and wait for a confirmed exit.
+    while (!StopHlsReaderAndWait(1000)) {
+        StopPlayerAndWait(0);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    StopPlayerAndWait(0);
+    if (player_) { esp_player_set_event_cb(player_, nullptr, nullptr); esp_player_deinit(player_); player_ = nullptr; }
+'''
+if s.count(old_release) != 1: raise SystemExit("ReleasePlayer anchor mismatch")
+s = s.replace(old_release, new_release, 1)
+old_done = '''        hls_reader_task_ = nullptr;
+        CloseHlsExtractor();
+        if (hls_io_pool_) {
+'''
+new_done = '''        hls_reader_task_ = nullptr;
+        CloseHlsExtractor();
+        hls_pending_frame_.clear();
+        hls_pending_valid_ = false;
+        if (hls_io_pool_) {
+'''
+if s.count(old_done) != 1: raise SystemExit("reader done cleanup anchor mismatch")
+s = s.replace(old_done, new_done, 1)
+old_wait = '''    hls_reader_task_ = nullptr;
+    CloseHlsExtractor();
+    if (hls_io_pool_) {
+'''
+new_wait = '''    hls_reader_task_ = nullptr;
+    CloseHlsExtractor();
+    hls_pending_frame_.clear();
+    hls_pending_valid_ = false;
+    if (hls_io_pool_) {
+'''

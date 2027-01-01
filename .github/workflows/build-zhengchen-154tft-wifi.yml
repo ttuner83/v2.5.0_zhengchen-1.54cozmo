@@ -1,16 +1,13 @@
-name: Build Zhengchen 1.54 TFT Wi-Fi from ZIP
+name: Build Zhengchen 1.54 TFT Wi-Fi (no IPTV)
 
 on:
   workflow_dispatch:
   push:
     branches:
       - iptv-source-transfer
-  pull_request:
-    branches:
-      - main
 
 concurrency:
-  group: zhengchen-iptv-${{ github.ref }}
+  group: zhengchen-radio-map-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -23,12 +20,11 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:v6.0.2
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch v171 source ZIP from GitHub main branch
+      - name: Fetch clean v171 Zhengchen source baseline
         shell: bash
         run: |
           set -euo pipefail
@@ -37,184 +33,50 @@ jobs:
           git show FETCH_HEAD:zhengchen-1.54tft-wifi-v171-iptv-start-diagnostics.zip > "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
           test -s "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
           unzip -t "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
-          sha256sum "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
 
-      - name: Find and unpack v171 source ZIP
+      - name: Unpack source and apply v186 patch
         shell: bash
         run: |
           set -euo pipefail
-          source_zip="$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
           mkdir -p /tmp/xiaozhi-source
-          python - "$source_zip" <<'PY'
+          python - "$GITHUB_WORKSPACE/zhengchen-source-v171.zip" <<'PY'
           import sys, zipfile
           from pathlib import Path
-          archive = Path(sys.argv[1])
-          dest = Path('/tmp/xiaozhi-source').resolve()
+          archive=Path(sys.argv[1]); dest=Path('/tmp/xiaozhi-source').resolve()
           with zipfile.ZipFile(archive) as z:
               for member in z.infolist():
-                  target = (dest / member.filename).resolve()
+                  target=(dest/member.filename).resolve()
                   if target != dest and dest not in target.parents:
                       raise SystemExit(f'Unsafe path in ZIP: {member.filename}')
               z.extractall(dest)
-          print(f'Extracted {archive} into {dest}')
           PY
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
-          if [ -z "$project_root" ]; then
-            echo 'ERROR: Could not find Xiaozhi project root (CMakeLists.txt, main/CMakeLists.txt, scripts/build.py).'
-            find /tmp/xiaozhi-source -maxdepth 3 -type f | head -100
+          test -n "$project_root"
+          echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
+          python "$GITHUB_WORKSPACE/apply_v186.py" "$project_root"
+          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v186.py"
+          if grep -RniE 'iptv|Iptv' "$project_root/main/boards/zhengchen/1.54tft-wifi" "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3"; then
+            echo 'ERROR: IPTV code or configuration remains in the Zhengchen build.'
             exit 1
           fi
-          echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
-          echo "Project root: $project_root"
+          grep -Fq 'Esp32Music::ApplyEq(*out_pcm' "$project_root/main/features/music/esp32_radio.cc"
+          grep -Fq 'self.drone_map.display' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
+          grep -Fq 'partitions/v2/16m.csv' "$project_root/main/boards/zhengchen/1.54tft-wifi/config.json"
+          cd "$(dirname "$project_root")"
+          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v186-source.zip" "$(basename "$project_root")"
 
-      - name: Inspect v171 IPTV source layout
+      - name: Verify target board and standard partition table
         shell: bash
         run: |
           set -euo pipefail
-          source_file="$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo '--- IPTV source symbols and channel initialization ---'
-          grep -nE 'LoadStored|Channel|channels_|PlayChannel|esp_player_init|ZhengchenIptv::' "$source_file" | head -160 || true
-          echo '--- IPTV source beginning ---'
-          sed -n '1,300p' "$source_file"
-
-      - name: Apply IPTV v176 native HLS, buffers and expanded channel list
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v176.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v176.py"
-          grep -q 'esp_player_set_buffer_config' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'Звезда (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'Крым 24 (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'Архыз 24 (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'CGTN Русский (HLS, тест)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v176: native HLS, larger buffers and 29 Russian-language HLS candidates"
-
-      - name: Apply IPTV v177 Wi-Fi, audio power and HLS buffering fixes
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v177.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v177.py"
-          grep -Fq 'http_read_buf_size = 512 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'SetExternalOutputActive(true)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -q 'WIFI_PS_NONE' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v177: network read-ahead, keep-awake and audio power ownership"
-
-      - name: Apply IPTV v178 owned HLS reader routing
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v178.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v178.py"
-          grep -Fq 'Starting IPTV through owned HLS extractor/reader' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'StartHlsChannel(index)' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v178: route playback through the owned HLS extractor/reader, bypass native HLS IO seek path"
-
-      - name: Apply IPTV v179 method-isolated Loganet test paths
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v179.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v179.py"
-          grep -Fq 'IPTV method=A_HLS_EXTRACTOR_TS' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'B_NATIVE_HLS' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'C_DIRECT_HTTP_AUTO' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'CONFIG_TS_EXTRACTOR_SUPPORT=y' "$PROJECT_ROOT/sdkconfig.defaults.esp32s3"
-          echo "Applied IPTV v179: three independently selectable input paths and Loganet Mega test candidates"
-
-      - name: Apply IPTV v180 HLS priming, bounded buffers and HTTP TS hint
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v180.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v180.py"
-          grep -Fq 'HLS probe frame' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'IPTV boot diagnostics: reset_reason=' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq '__xiaozhi_format=.ts' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'http_read_buf_size = 768 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v180: prime HLS track discovery, tune bounded buffers and log reset/heap state"
-
-      - name: Apply IPTV v181 SD A/B channel set and direct-stream tuning
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v181.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v181.py"
-          grep -Fq '[EXT][SD576] Пятый канал' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq '[NATIVE][SD576] Пятый канал' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'http_read_buf_size = 256 * 1024' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'ESP_PLAYER_SYNC_MODE_AUDIO' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v181: SD A/B set, bounded read-ahead and audio-master sync"
-
-      - name: Apply IPTV v182 low-resolution-first channel set
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v182.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v182.py"
-          grep -Fq '[EXT][SD288] Красная линия 288p' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq '[NATIVE][SD360] Россия 1 (Чита) 360p' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq '[HTTP] Пятый канал — direct HTTP/auto' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          echo "Applied IPTV v182: low-resolution channels first; known HD demo entries retired; Direct HTTP preserved"
-
-      - name: Apply IPTV v183 240x180 aspect-fit renderer
-        shell: bash
-        run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/apply_iptv_v183.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v183.py"
-          python -m py_compile "$PROJECT_ROOT/scripts/build.py"
-          grep -Fq 'def _patch_zhengchen_iptv_video_renderer' "$PROJECT_ROOT/scripts/build.py"
-          grep -Fq '_patch_zhengchen_iptv_video_renderer()' "$PROJECT_ROOT/scripts/build.py"
-          echo "Applied IPTV v183: renderer patch is wired after managed-component resolution; output is aspect-fitted to 240x180"
-
-      - name: Apply IPTV v185 whole-access-unit H.264 and safe channel switching
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$PROJECT_ROOT/components"
-          test ! -e "$PROJECT_ROOT/components/openh264" || { echo "OpenH264 component path already exists"; exit 1; }
-          git clone --no-checkout https://github.com/jonasborn/openh264-esp32.git "$PROJECT_ROOT/components/openh264"
-          git -C "$PROJECT_ROOT/components/openh264" fetch --depth 1 origin 4a7856e61919d2c7b580413151f3cfb1323a3585
-          git -C "$PROJECT_ROOT/components/openh264" checkout --detach FETCH_HEAD
-          test -s "$PROJECT_ROOT/components/openh264/CMakeLists.txt"
-          test -s "$PROJECT_ROOT/components/openh264/NOTICE"
-          python "$GITHUB_WORKSPACE/apply_iptv_v185.py" "$PROJECT_ROOT"
-          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v185.py"
-          python -m py_compile "$GITHUB_WORKSPACE/patch_managed_h264.py"
-          python -m py_compile "$PROJECT_ROOT/scripts/build.py"
-          python -m py_compile "$PROJECT_ROOT/iptv_patches/patch_managed_h264.py"
-          grep -Fq 'decode_data, static_cast<int>(decode_size)' "$GITHUB_WORKSPACE/esp_video_dec_sw_h264.cpp"
-          grep -Fq 'H.264 SPS profile_idc=' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
-          grep -Fq 'hls_pending_frame_' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.h"
-          grep -Fq '_patch_zhengchen_iptv_h264_decoder()' "$PROJECT_ROOT/scripts/build.py"
-          grep -Fq '0x460000' "$PROJECT_ROOT/partitions/v2/16m_zhengchen_iptv.csv"
-          echo "Applied IPTV v185: TinyH264 Baseline + OpenH264 Main/High fallback, SPS/PPS handling and bounded channel teardown"
-
-      - name: Package patched source
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/source-package/v185work"
-          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v185work/kerch_check"
-          cd "$RUNNER_TEMP/source-package"
-          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v185-iptv-h264-access-unit-safe-switch.zip" v185work
-
-      - name: Verify target board
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s "$PROJECT_ROOT/scripts/build.py"
-          test -s "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/config.json"
           python - "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/config.json" <<'PY'
           import json, sys
           from pathlib import Path
-          p = Path(sys.argv[1])
-          cfg = json.loads(p.read_text(encoding='utf-8'))
-          assert cfg.get('target') == 'esp32s3', f"Unexpected target: {cfg.get('target')}"
-          assert any(b.get('name') == 'zhengchen-1.54tft-wifi' for b in cfg.get('builds', [])), 'Expected build variant is missing'
-          print('Board config verified:', p)
+          cfg=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+          assert cfg.get('target') == 'esp32s3'
+          build=next(x for x in cfg.get('builds',[]) if x.get('name')=='zhengchen-1.54tft-wifi')
+          assert 'partitions/v2/16m.csv' in build['sdkconfig_append'][0]
+          print('Zhengchen target and standard 16 MB partition table verified')
           PY
 
       - name: Build firmware
@@ -232,80 +94,26 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/firmware-package"
           mapfile -t release_zips < <(find "$PROJECT_ROOT/releases" -maxdepth 1 -type f -name '*.zip' -print 2>/dev/null | sort)
-          if [ "${#release_zips[@]}" -eq 1 ]; then
-            cp "${release_zips[0]}" "$RUNNER_TEMP/firmware-package/zhengchen-1.54tft-wifi-firmware.zip"
-          elif [ "${#release_zips[@]}" -gt 1 ]; then
-            echo 'ERROR: More than one release ZIP was generated; refusing to choose automatically.'
+          if [ "${#release_zips[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly one release ZIP, found ${#release_zips[@]}"
             printf ' - %s\n' "${release_zips[@]}"
             exit 1
-          else
-            merged="$PROJECT_ROOT/build/merged-binary.bin"
-            test -s "$merged" || { echo 'ERROR: No release ZIP and build/merged-binary.bin is missing.'; exit 1; }
-            cp "$merged" "$RUNNER_TEMP/firmware-package/zhengchen-1.54tft-wifi-merged.bin"
-            (cd "$RUNNER_TEMP/firmware-package" && zip -q zhengchen-1.54tft-wifi-firmware.zip zhengchen-1.54tft-wifi-merged.bin)
           fi
+          cp "${release_zips[0]}" "$RUNNER_TEMP/firmware-package/zhengchen-1.54tft-wifi-firmware.zip"
           test -s "$RUNNER_TEMP/firmware-package/zhengchen-1.54tft-wifi-firmware.zip"
 
       - name: Upload patched source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: zhengchen-1.54tft-wifi-v185-source
-          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v185-iptv-h264-access-unit-safe-switch.zip
+          name: zhengchen-1.54tft-wifi-v186-source
+          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v186-source.zip
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build result as downloadable Actions artifact
+      - name: Upload firmware ZIP
         uses: actions/upload-artifact@v4
         with:
           name: zhengchen-1.54tft-wifi-firmware
           path: ${{ runner.temp }}/firmware-package/zhengchen-1.54tft-wifi-firmware.zip
           if-no-files-found: error
           retention-days: 14
-
-      - name: Prune obsolete IPTV workflow runs and artifacts
-        if: always()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/build-zhengchen-154tft-wifi.yml/runs?branch=iptv-source-transfer&per_page=100"
-          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$api" > "$RUNNER_TEMP/iptv-runs.json"
-          python - "$RUNNER_TEMP/iptv-runs.json" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/iptv-obsolete-run-ids.txt" <<'PY'
-          import json, sys
-          data = json.load(open(sys.argv[1], encoding="utf-8"))
-          current = int(sys.argv[2])
-          # Run 128 owns the preserved v174 source ZIP and known-good fallback firmware.
-          preserve = {current, 53142150042, 53029767329}
-          for run in data.get("workflow_runs", []):
-              if run.get("id") in preserve:
-                  continue
-              if run.get("head_branch") != "iptv-source-transfer":
-                  continue
-              if run.get("status") in {"queued", "in_progress", "waiting", "requested"}:
-                  print("CANCEL", run["id"])
-              elif run.get("status") == "completed":
-                  # Remove obsolete successes and failed/cancelled attempts; preserve the two baselines above.
-                  print("DELETE", run["id"])
-          PY
-          while read -r action run_id; do
-            [ -n "${run_id:-}" ] || continue
-            run_url="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
-            if [ "$action" = "CANCEL" ]; then
-              code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
-                -H "Authorization: Bearer ${GH_TOKEN}" \
-                -H "Accept: application/vnd.github+json" "${run_url}/cancel")"
-            else
-              code="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
-                -H "Authorization: Bearer ${GH_TOKEN}" \
-                -H "Accept: application/vnd.github+json" "${run_url}")"
-            fi
-            if [ "$action" = "CANCEL" ] && [ "$code" = "202" ]; then
-              echo "Cancelled obsolete run $run_id"
-            elif [ "$action" = "DELETE" ] && [ "$code" = "204" ]; then
-              echo "Deleted obsolete run $run_id and its artifacts"
-            else
-              echo "Could not $action obsolete run $run_id (HTTP $code)"
-            fi
-          done < "$RUNNER_TEMP/iptv-obsolete-run-ids.txt"
-

@@ -147,14 +147,25 @@ jobs:
           grep -Fq 'ESP_PLAYER_SYNC_MODE_AUDIO' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           echo "Applied IPTV v181: SD A/B set, bounded read-ahead and audio-master sync"
 
+      - name: Apply IPTV v182 low-resolution-first channel set
+        shell: bash
+        run: |
+          set -euo pipefail
+          python "$GITHUB_WORKSPACE/apply_iptv_v182.py" "$PROJECT_ROOT"
+          python -m py_compile "$GITHUB_WORKSPACE/apply_iptv_v182.py"
+          grep -Fq '[EXT][SD288] Красная линия 288p' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -Fq '[NATIVE][SD360] Россия 1 (Чита) 360p' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          grep -Fq '[HTTP] Пятый канал — direct HTTP/auto' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
+          echo "Applied IPTV v182: low-resolution channels first; known HD demo entries retired; Direct HTTP preserved"
+
       - name: Package patched source
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/source-package/v181work"
-          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v181work/kerch_check"
+          mkdir -p "$RUNNER_TEMP/source-package/v182work"
+          cp -a "$PROJECT_ROOT" "$RUNNER_TEMP/source-package/v182work/kerch_check"
           cd "$RUNNER_TEMP/source-package"
-          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v181-iptv-sd-direct-tests.zip" v181work
+          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v182-iptv-low-bitrate-tests.zip" v182work
 
       - name: Verify target board
         shell: bash
@@ -204,8 +215,8 @@ jobs:
       - name: Upload patched source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: zhengchen-1.54tft-wifi-v181-source
-          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v181-iptv-sd-direct-tests.zip
+          name: zhengchen-1.54tft-wifi-v182-source
+          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v182-iptv-low-bitrate-tests.zip
           if-no-files-found: error
           retention-days: 14
 

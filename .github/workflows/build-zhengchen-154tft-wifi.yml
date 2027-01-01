@@ -54,7 +54,8 @@ jobs:
           test -n "$project_root"
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           python "$GITHUB_WORKSPACE/apply_v187.py" "$project_root"
-          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py"
+          python "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$project_root"
+          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py" "$GITHUB_WORKSPACE/apply_v187_cleanup.py"
           if grep -niE 'zhengchen_iptv|ZHENGCHEN_IPTV|CONFIG_ESP_PLAYER_ENABLE_VIDEO' "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3" "$project_root/main/boards/zhengchen/1.54tft-wifi/config.json"; then
             echo 'ERROR: IPTV build integration or video configuration remains in the Zhengchen build.'
             exit 1

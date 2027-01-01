@@ -172,8 +172,8 @@ print('v187 patch applied: IPTV removed; EQ feeds radio and music; centered stat
 
 # v187: serialize EQ DSP updates and persist EQ asynchronously, away from audio/UI tasks.
 p=r/'main/boards/common/esp32_music.cc'; s=p.read_text(encoding='utf-8')
-if '#include <mutex>' not in s: s=s.replace('#include <memory>\\n','#include <memory>\\n#include <mutex>\\n',1)
-if 'std::mutex g_eq_mutex;' not in s: s=s.replace('EqBiquad g_eq_filters[6][2];\\n','EqBiquad g_eq_filters[6][2];\\nstd::mutex g_eq_mutex;\\n',1)
+if '#include <mutex>' not in s: s=s.replace('#include <memory>\n','#include <memory>\n#include <mutex>\n',1)
+if 'std::mutex g_eq_mutex;' not in s: s=s.replace('EqBiquad g_eq_filters[6][2];\n','EqBiquad g_eq_filters[6][2];\nstd::mutex g_eq_mutex;\n',1)
 s=s.replace('for (int ch=0;ch<2;++ch) { float z1=g_eq_filters[b][ch].z1, z2=g_eq_filters[b][ch].z2; g_eq_filters[b][ch]=base; g_eq_filters[b][ch].z1=z1; g_eq_filters[b][ch].z2=z2; }',
             'for (int ch=0;ch<2;++ch) g_eq_filters[b][ch]=base;')
 s=s.replace('''void ApplyMusicEq(std::vector<int16_t>& pcm, int rate, int channels) {
@@ -243,12 +243,12 @@ if old not in s: raise SystemExit('v187 EQ setter anchor missing')
 s=s.replace(old,new)
 if 'void Esp32Music::ApplyEq(' not in s:
     s=s.replace('void Esp32Music::GetEqBands(std::array<int, 6>& bands) {',
-                'void Esp32Music::ApplyEq(std::vector<int16_t>& pcm, int sample_rate, int channels) { ApplyMusicEq(pcm,sample_rate,channels); }\\n\\nvoid Esp32Music::GetEqBands(std::array<int, 6>& bands) {',1)
+                'void Esp32Music::ApplyEq(std::vector<int16_t>& pcm, int sample_rate, int channels) { ApplyMusicEq(pcm,sample_rate,channels); }\n\nvoid Esp32Music::GetEqBands(std::array<int, 6>& bands) {',1)
 p.write_text(s,encoding='utf-8')
 p=r/'main/boards/common/esp32_music.h'; s=p.read_text(encoding='utf-8')
 if 'static void ApplyEq(' not in s:
-    s=s.replace('    static void SetEqBands(const std::array<int, 6>& bands);\\n',
-                '    static void SetEqBands(const std::array<int, 6>& bands);\\n    static void ApplyEq(std::vector<int16_t>& pcm, int sample_rate, int channels);\\n',1)
+    s=s.replace('    static void SetEqBands(const std::array<int, 6>& bands);\n',
+                '    static void SetEqBands(const std::array<int, 6>& bands);\n    static void ApplyEq(std::vector<int16_t>& pcm, int sample_rate, int channels);\n',1)
 p.write_text(s,encoding='utf-8')
 p=r/'main/features/music/esp32_radio.cc'; s=p.read_text(encoding='utf-8')
 anchor='''                if (!out_pcm->empty() && !assistant_owns_output) {
@@ -267,17 +267,17 @@ if len(map_raw)!=240*240*2: raise SystemExit('Invalid embedded Crimea map payloa
 vals=struct.unpack('<'+'H'*(240*240),map_raw)
 map_path=b/'crimea_map_image_240.h'
 with map_path.open('w',encoding='utf-8') as f:
-    f.write('#pragma once\\n#include <lvgl.h>\\n\\n// Taiji Pi Crimea map, resampled from 360x360 to Zhengchen 240x240.\\n')
-    f.write('static const uint16_t kCrimeaMapPixels240[240 * 240] = {\\n')
-    for i in range(0,len(vals),12): f.write('    '+', '.join(f'0x{x:04X}' for x in vals[i:i+12])+',\\n')
-    f.write('};\\nstatic const lv_image_dsc_t kCrimeaMapImage240 = {\\n')
-    f.write('    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 240, .h = 240, .stride = 480, .reserved_2 = 0 },\\n')
-    f.write('    .data_size = sizeof(kCrimeaMapPixels240),\\n    .data = reinterpret_cast<const uint8_t*>(kCrimeaMapPixels240),\\n};\\n')
+    f.write('#pragma once\n#include <lvgl.h>\n\n// Taiji Pi Crimea map, resampled from 360x360 to Zhengchen 240x240.\n')
+    f.write('static const uint16_t kCrimeaMapPixels240[240 * 240] = {\n')
+    for i in range(0,len(vals),12): f.write('    '+', '.join(f'0x{x:04X}' for x in vals[i:i+12])+',\n')
+    f.write('};\nstatic const lv_image_dsc_t kCrimeaMapImage240 = {\n')
+    f.write('    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 240, .h = 240, .stride = 480, .reserved_2 = 0 },\n')
+    f.write('    .data_size = sizeof(kCrimeaMapPixels240),\n    .data = reinterpret_cast<const uint8_t*>(kCrimeaMapPixels240),\n};\n')
 
 # Use the actual image as the background; scale the original 360px Argus anchors by 2/3.
 p=b/'zhengchen_web_radio.cc'; s=p.read_text(encoding='utf-8')
 if '#include "crimea_map_image_240.h"' not in s:
-    s=s.replace('#include "zhengchen_web_radio.h"\\n','#include "zhengchen_web_radio.h"\\n#include "crimea_map_image_240.h"\\n',1)
+    s=s.replace('#include "zhengchen_web_radio.h"\n','#include "zhengchen_web_radio.h"\n#include "crimea_map_image_240.h"\n',1)
 a=s.find('void ZhengchenWebRadio::ShowDroneMap(')
 z=s.find('void ZhengchenWebRadio::ShowRadioUi(',a)
 if a<0 or z<0: raise SystemExit('ShowDroneMap method bounds not found')

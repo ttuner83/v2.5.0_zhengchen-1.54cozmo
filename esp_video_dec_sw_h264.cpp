@@ -410,13 +410,17 @@ static esp_vc_err_t sw_h264_dec_decode(esp_video_dec_handle_t handle,
     tiny_in.raw_data.buffer = const_cast<uint8_t*>(data);
     tiny_in.raw_data.len = static_cast<uint32_t>(size);
     const esp_h264_err_t tiny_ret = esp_h264_dec_process(dec->tiny_handle, &tiny_in, &dec->tiny_out);
-    if (tiny_ret == ESP_H264_ERR_OVERFLOW || tiny_ret == ESP_H264_ERR_MEM) return ESP_VC_ERR_NO_MEMORY;
     if (tiny_ret != ESP_H264_ERR_OK) {
         const uint8_t profile = dec->profile_idc;
         if (profile && profile != 66) {
-            ESP_LOGW(TAG, "tinyH264 rejected profile_idc=%u; switching to OpenH264", profile);
+            ESP_LOGW(TAG, "tinyH264 rejected profile_idc=%u (err=%d); switching to OpenH264",
+                     profile, static_cast<int>(tiny_ret));
             if (!open_openh264(dec)) return ESP_VC_ERR_NO_MEMORY;
             return decode_openh264(dec, in, out);
+        }
+        if (tiny_ret == ESP_H264_ERR_OVERFLOW || tiny_ret == ESP_H264_ERR_MEM) {
+            ESP_LOGE(TAG, "tinyH264 ran out of decode capacity for Baseline/unknown profile");
+            return ESP_VC_ERR_NO_MEMORY;
         }
         ESP_LOGE(TAG, "tinyH264 decode failed (%d), SPS profile_idc=%u", static_cast<int>(tiny_ret), profile);
         return ESP_VC_ERR_FAIL;

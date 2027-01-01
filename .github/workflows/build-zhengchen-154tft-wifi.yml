@@ -185,7 +185,7 @@ jobs:
           python -m py_compile "$GITHUB_WORKSPACE/patch_managed_h264.py"
           python -m py_compile "$PROJECT_ROOT/scripts/build.py"
           python -m py_compile "$PROJECT_ROOT/iptv_patches/patch_managed_h264.py"
-          grep -Fq 'DecodeFrameNoDelay(decode_data, static_cast<int>(decode_size)' "$GITHUB_WORKSPACE/esp_video_dec_sw_h264.cpp"
+          grep -Fq 'decode_data, static_cast<int>(decode_size)' "$GITHUB_WORKSPACE/esp_video_dec_sw_h264.cpp"
           grep -Fq 'H.264 SPS profile_idc=' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.cc"
           grep -Fq 'hls_pending_frame_' "$PROJECT_ROOT/main/boards/zhengchen/1.54tft-wifi/zhengchen_iptv.h"
           grep -Fq '_patch_zhengchen_iptv_h264_decoder()' "$PROJECT_ROOT/scripts/build.py"

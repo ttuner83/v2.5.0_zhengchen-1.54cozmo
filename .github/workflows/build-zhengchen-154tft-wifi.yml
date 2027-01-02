@@ -58,6 +58,10 @@ jobs:
           python "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$project_root"
           python "$GITHUB_WORKSPACE/apply_v188.py" "$project_root"
           python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py" "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$GITHUB_WORKSPACE/apply_v188.py"
+          if grep -niE 'iptv|esp_player|esp_hls_stream|esp_extractor|esp_video_render|esp_audio_render|gmf_io|gmf_core|gmf_audio|gmf_video|ZhengchenIPTV' "$project_root/main/idf_component.yml" "$project_root/components/esp_mp3_player/idf_component.yml" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.h" "$project_root/main/display/lcd_display.h"; then
+            echo 'ERROR: IPTV source, hidden web handlers, or media dependencies remain in the clean Zhengchen build.'
+            exit 1
+          fi
           if grep -niE 'zhengchen_iptv|ZHENGCHEN_IPTV|CONFIG_ESP_PLAYER_ENABLE_VIDEO' "$project_root/main/CMakeLists.txt" "$project_root/sdkconfig.defaults.esp32s3" "$project_root/main/boards/zhengchen/1.54tft-wifi/config.json"; then
             echo 'ERROR: IPTV build integration or video configuration remains in the Zhengchen build.'
             exit 1

@@ -15,11 +15,12 @@ old='''    return out;
 
 // Reduce Russian words to a conservative stem'''
 new='''    for (size_t i=0; i+1<out.size();) {
-        if (static_cast<unsigned char>(out[i])==0xD1 &&
-            static_cast<unsigned char>(out[i+1])==0x91) {
+        const unsigned char c=static_cast<unsigned char>(out[i]);
+        if (c==0xD1 && static_cast<unsigned char>(out[i+1])==0x91) {
             out[i]=static_cast<char>(0xD0); out[i+1]=static_cast<char>(0xB5);
-        }
-        i+=2;
+            i+=2;
+        } else if (c>=0xC0) i+=2;
+        else ++i;
     }
     return out;
 }

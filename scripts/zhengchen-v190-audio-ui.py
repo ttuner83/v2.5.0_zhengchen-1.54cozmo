@@ -247,6 +247,24 @@ void ZhengchenWebRadio::ShowRadioUi(bool show) {
 if s.count(old) != 1:
     raise SystemExit("ShowDroneMap close mismatch")
 s = s.replace(old, new)
+# Separate the percentage and station title vertically: the previous 3.0x
+# percentage transform overlapped the station panel and obscured its text.
+replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
+        "lv_obj_set_pos(radio_volume_label_, 84, 100);",
+        "lv_obj_set_pos(radio_volume_label_, 84, 82);")
+replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
+        "lv_obj_set_style_transform_scale(radio_volume_label_, 300, LV_PART_MAIN);",
+        "lv_obj_set_style_transform_scale(radio_volume_label_, 200, LV_PART_MAIN);")
+replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
+        "lv_obj_set_size(title_panel, 184, 36);",
+        "lv_obj_set_size(title_panel, 184, 38);")
+replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
+        "lv_obj_set_pos(title_panel, 28, 116);",
+        "lv_obj_set_pos(title_panel, 28, 120);")
+replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
+        "lv_obj_set_style_transform_scale(radio_station_label_, 320, LV_PART_MAIN);",
+        "lv_obj_set_style_transform_scale(radio_station_label_, 220, LV_PART_MAIN);")
+
 # Explicitly bring the station name above its panel and volume overlay.
 s = s.replace("""    lv_obj_move_foreground(title_panel);
     lv_obj_move_foreground(radio_volume_label_);""",

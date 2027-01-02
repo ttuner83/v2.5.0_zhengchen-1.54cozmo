@@ -83,7 +83,7 @@ jobs:
           cfg=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
           assert cfg.get('target') == 'esp32s3'
           build=next(x for x in cfg.get('builds',[]) if x.get('name')=='zhengchen-1.54tft-wifi')
-          defaults=(Path(sys.argv[1]).parents[3] / 'sdkconfig.defaults').read_text(encoding='utf-8')
+          defaults=(Path(sys.argv[1]).parents[4] / 'sdkconfig.defaults').read_text(encoding='utf-8')
           assert 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/v2/16m.csv"' in defaults
           assert not any(x.startswith('CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=') for x in build.get('sdkconfig_append',[]))
           print('Zhengchen target and standard 16 MB partition table verified from project defaults')

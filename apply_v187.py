@@ -173,13 +173,13 @@ p=r/'main/idf_component.yml'; manifest=p.read_text(encoding='utf-8')
 iptv_deps=('esp_player','esp_audio_render','esp_video_render','esp_video_codec','esp_extractor','esp_hls_stream','gmf_io','media_lib_sal','gmf_core','gmf_audio','gmf_video')
 for dep in iptv_deps:
     manifest=re.sub(r'(?m)^  espressif/'+re.escape(dep)+r':[^\n]*\n','',manifest)
-manifest='\\n'.join(line for line in manifest.split('\\n') if not re.search(r'IPTV|esp_player|gmf_audio',line,re.I))
+manifest='\n'.join(line for line in manifest.split('\n') if not re.search(r'IPTV|esp_player|gmf_audio',line,re.I))
 p.write_text(manifest,encoding='utf-8')
 # Keep the local MP3 component independent of the removed video player stack.
 p=r/'components/esp_mp3_player/idf_component.yml'
 if p.exists():
     text=p.read_text(encoding='utf-8')
-    text='\\n'.join(line for line in text.split('\\n') if not re.search(r'esp_player|gmf_audio',line,re.I))
+    text='\n'.join(line for line in text.split('\n') if not re.search(r'esp_player|gmf_audio',line,re.I))
     p.write_text(text,encoding='utf-8')
 # Remove the stale comment about IPTV-specific full-screen mode.
 p=r/'main/display/lcd_display.h'
@@ -193,7 +193,7 @@ if p.exists():
     cfg=json.loads(p.read_text(encoding='utf-8'))
     for build in cfg.get('builds',[]):
         build['sdkconfig_append']=[x for x in build.get('sdkconfig_append',[]) if not x.startswith('CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=')]
-    p.write_text(json.dumps(cfg,ensure_ascii=False,indent=4)+'\\n',encoding='utf-8')
+    p.write_text(json.dumps(cfg,ensure_ascii=False,indent=4)+'\n',encoding='utf-8')
 
 # Static verification.
 for q in [b/'zhengchen_web_radio.h',r/'main/CMakeLists.txt',r/'sdkconfig.defaults.esp32s3',r/'scripts/build.py']:

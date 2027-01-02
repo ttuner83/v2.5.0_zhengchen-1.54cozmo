@@ -1,4 +1,5 @@
 name: Build Zhengchen 1.54 TFT Wi-Fi (no IPTV)
+# v188: map/radar patch is applied after the IPTV-free v187 cleanup
 
 on:
   workflow_dispatch:

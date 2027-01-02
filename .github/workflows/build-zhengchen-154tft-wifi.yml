@@ -25,22 +25,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch clean v171 Zhengchen source baseline
+      - name: Fetch prepared v145 port (v188, no IPTV) source
         shell: bash
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --no-tags --depth=1 origin main
-          git show FETCH_HEAD:zhengchen-1.54tft-wifi-v171-iptv-start-diagnostics.zip > "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
-          test -s "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
-          unzip -t "$GITHUB_WORKSPACE/zhengchen-source-v171.zip"
+          git show FETCH_HEAD:zhengchen-1.54tft-wifi-v145-port-v188-no-iptv.zip > "$GITHUB_WORKSPACE/zhengchen-source-v145-port-v188.zip"
+          test -s "$GITHUB_WORKSPACE/zhengchen-source-v145-port-v188.zip"
+          unzip -t "$GITHUB_WORKSPACE/zhengchen-source-v145-port-v188.zip"
 
-      - name: Unpack source and apply v187 base plus v188 map corrections
+      - name: Unpack and verify prepared v145/v188 source
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p /tmp/xiaozhi-source
-          python - "$GITHUB_WORKSPACE/zhengchen-source-v171.zip" <<'PY'
+          python - "$GITHUB_WORKSPACE/zhengchen-source-v145-port-v188.zip" <<'PY'
           import sys, zipfile
           from pathlib import Path
           archive=Path(sys.argv[1]); dest=Path('/tmp/xiaozhi-source').resolve()
@@ -54,10 +54,7 @@ jobs:
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
           test -n "$project_root"
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
-          python "$GITHUB_WORKSPACE/apply_v187.py" "$project_root"
-          python "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$project_root"
-          python "$GITHUB_WORKSPACE/apply_v188.py" "$project_root"
-          python -m py_compile "$project_root/scripts/build.py" "$GITHUB_WORKSPACE/apply_v187.py" "$GITHUB_WORKSPACE/apply_v187_cleanup.py" "$GITHUB_WORKSPACE/apply_v188.py"
+          python -m py_compile "$project_root/scripts/build.py"
           if grep -niE 'iptv|esp_player|esp_hls_stream|esp_extractor|esp_video_render|esp_audio_render|gmf_io|gmf_core|gmf_audio|gmf_video|ZhengchenIPTV' "$project_root/main/idf_component.yml" "$project_root/components/esp_mp3_player/idf_component.yml" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.h" "$project_root/main/display/lcd_display.h"; then
             echo 'ERROR: IPTV source, hidden web handlers, or media dependencies remain in the clean Zhengchen build.'
             exit 1

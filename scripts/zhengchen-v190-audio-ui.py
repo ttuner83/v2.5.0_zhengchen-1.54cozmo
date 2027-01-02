@@ -268,6 +268,7 @@ s = s.replace("""    display->SetRadioLowMotionMode(show);
 s = s.replace("""void ZhengchenWebRadio::ShowMusicUi(bool show) {
     EnsureMusicUi();""",
               """void ZhengchenWebRadio::ShowMusicUi(bool show) {
+    if (show && radio_ui_visible_) ShowRadioUi(false);
     if (show && drone_map_root_) ShowDroneMap(false);
     EnsureMusicUi();""")
 s = s.replace("""    display->SetRadioLowMotionMode(show);

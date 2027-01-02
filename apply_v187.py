@@ -169,7 +169,7 @@ p.write_text(s,encoding='utf-8')
 p=r/'main/idf_component.yml'; manifest=p.read_text(encoding='utf-8')
 iptv_deps=('esp_player','esp_audio_render','esp_video_render','esp_video_codec','esp_extractor','esp_hls_stream','gmf_io','media_lib_sal','gmf_core','gmf_audio','gmf_video')
 for dep in iptv_deps:
-    manifest=re.sub(r'(?m)^  espressif/'+re.escape(dep)+r':[^\\n]*\\n','',manifest)
+    manifest=re.sub(r'(?m)^  espressif/'+re.escape(dep)+r':[^\n]*\n','',manifest)
 p.write_text(manifest,encoding='utf-8')
 
 # Static verification.

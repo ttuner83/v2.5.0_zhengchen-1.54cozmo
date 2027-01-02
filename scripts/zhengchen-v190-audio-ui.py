@@ -88,8 +88,8 @@ replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
 
 # Add headers needed by the limiter implementations and LCD overlay API.
 replace("main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc",
-        '#include "display/display.h"\\n',
-        '#include "display/display.h"\\n#include "display/lcd_display.h"\\n')
+        '#include "display/display.h"\n',
+        '#include "display/display.h"\n#include "display/lcd_display.h"\n')
 replace("main/audio/codecs/no_audio_codec.cc",
         "#include <esp_log.h>\n",
         "#include <esp_log.h>\n#include <algorithm>\n")

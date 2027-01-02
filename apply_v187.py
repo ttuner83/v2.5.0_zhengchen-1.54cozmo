@@ -26,6 +26,9 @@ s=s.replace('6-полосный эквалайзер музыкального п
 s=s.replace('lv_obj_set_size(title_panel, 136, 28);\n    lv_obj_set_pos(title_panel, 52, 117);','lv_obj_set_size(title_panel, 184, 34);\n    lv_obj_set_pos(title_panel, 28, 103);')
 s=s.replace('lv_obj_set_width(radio_station_label_, 200);\n    lv_obj_set_height(radio_station_label_, 36);','lv_obj_set_width(radio_station_label_, 178);\n    lv_obj_set_height(radio_station_label_, 30);')
 s=s.replace('    if (music_ui_visible_) ShowMusicUi(false);\n    if (server_) {','    if (music_ui_visible_) ShowMusicUi(false);\n    ShowDroneMap(false);\n    if (server_) {')
+# Remove orphaned IPTV JavaScript helpers left inside the embedded web page.
+s=re.sub(r'(?m)^async function iptv(?:Refresh|LoadText|LoadUrl|AddChannel|DeleteChannel|Play|Stop)\\b[^\\n]*\\n','',s)
+s=re.sub(r"(?m)^document\\.getElementById\\('iptvFile'\\)[^\\n]*\\n",'',s)
 p.write_text(s,encoding='utf-8')
 p=r/'main/CMakeLists.txt'; s=p.read_text(encoding='utf-8')
 a=s.find("# CMake's dependency expansion runs before Kconfig board symbols are reliable.")
@@ -170,7 +173,27 @@ p=r/'main/idf_component.yml'; manifest=p.read_text(encoding='utf-8')
 iptv_deps=('esp_player','esp_audio_render','esp_video_render','esp_video_codec','esp_extractor','esp_hls_stream','gmf_io','media_lib_sal','gmf_core','gmf_audio','gmf_video')
 for dep in iptv_deps:
     manifest=re.sub(r'(?m)^  espressif/'+re.escape(dep)+r':[^\n]*\n','',manifest)
+manifest='\\n'.join(line for line in manifest.split('\\n') if not re.search(r'IPTV|esp_player|gmf_audio',line,re.I))
 p.write_text(manifest,encoding='utf-8')
+# Keep the local MP3 component independent of the removed video player stack.
+p=r/'components/esp_mp3_player/idf_component.yml'
+if p.exists():
+    text=p.read_text(encoding='utf-8')
+    text='\\n'.join(line for line in text.split('\\n') if not re.search(r'esp_player|gmf_audio',line,re.I))
+    p.write_text(text,encoding='utf-8')
+# Remove the stale comment about IPTV-specific full-screen mode.
+p=r/'main/display/lcd_display.h'
+if p.exists():
+    text=p.read_text(encoding='utf-8').replace('Exclusive full-screen mode used by IPTV/video surfaces.','Exclusive full-screen mode for media surfaces.')
+    p.write_text(text,encoding='utf-8')
+# The standard 16 MB partition is already selected in sdkconfig.defaults; avoid repeating it.
+p=b/'config.json'
+if p.exists():
+    import json
+    cfg=json.loads(p.read_text(encoding='utf-8'))
+    for build in cfg.get('builds',[]):
+        build['sdkconfig_append']=[x for x in build.get('sdkconfig_append',[]) if not x.startswith('CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=')]
+    p.write_text(json.dumps(cfg,ensure_ascii=False,indent=4)+'\\n',encoding='utf-8')
 
 # Static verification.
 for q in [b/'zhengchen_web_radio.h',r/'main/CMakeLists.txt',r/'sdkconfig.defaults.esp32s3',r/'scripts/build.py']:

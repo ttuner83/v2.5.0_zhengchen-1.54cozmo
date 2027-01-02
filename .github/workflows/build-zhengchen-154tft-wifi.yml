@@ -1,5 +1,5 @@
 name: Build Zhengchen 1.54 TFT Wi-Fi (no IPTV)
-# v188: map/radar patch is applied after the IPTV-free v187 cleanup
+# v189: radio UI needle/volume, larger station and track metadata, genre playlists, clean map title
 
 on:
   workflow_dispatch:
@@ -35,7 +35,7 @@ jobs:
           test -s "$GITHUB_WORKSPACE/zhengchen-source-v145-port-v188.zip"
           unzip -t "$GITHUB_WORKSPACE/zhengchen-source-v145-port-v188.zip"
 
-      - name: Unpack and verify prepared v145/v188 source
+      - name: Unpack, apply v189 UI/music patch, and verify
         shell: bash
         run: |
           set -euo pipefail
@@ -53,6 +53,7 @@ jobs:
           PY
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
           test -n "$project_root"
+          patch --batch -p1 -d "$project_root" < "$GITHUB_WORKSPACE/scripts/zhengchen-v189-ui-music.patch"
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           python -m py_compile "$project_root/scripts/build.py"
           if grep -niE 'iptv|esp_player|esp_hls_stream|esp_extractor|esp_video_render|esp_audio_render|gmf_io|gmf_core|gmf_audio|gmf_video|ZhengchenIPTV' "$project_root/main/idf_component.yml" "$project_root/components/esp_mp3_player/idf_component.yml" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.h" "$project_root/main/display/lcd_display.h"; then
@@ -65,10 +66,13 @@ jobs:
           fi
           grep -Fq 'Esp32Music::ApplyEq(*out_pcm' "$project_root/main/features/music/esp32_radio.cc"
           grep -Fq 'DroneRadarTimerCallback' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
+          grep -Fq 'self.music.play_genre' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
+          grep -Fq 'RadioNeedleTimerCallback' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
+          grep -Fq 'lv_label_set_text(title,"КАРТА КРЫМА")' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
           ! grep -Fq 'БПЛА %u' "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc"
           grep -Fq 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/v2/16m.csv"' "$project_root/sdkconfig.defaults"
           cd "$(dirname "$project_root")"
-          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v188-source.zip" "$(basename "$project_root")"
+          zip -qr "$RUNNER_TEMP/zhengchen-1.54tft-wifi-v189-source.zip" "$(basename "$project_root")"
 
       - name: Verify target board and standard partition table
         shell: bash
@@ -112,8 +116,8 @@ jobs:
       - name: Upload patched source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: zhengchen-1.54tft-wifi-v188-source
-          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v188-source.zip
+          name: zhengchen-1.54tft-wifi-v189-source
+          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v189-source.zip
           if-no-files-found: error
           retention-days: 14
 

@@ -53,7 +53,7 @@ jobs:
           PY
           project_root="$(find /tmp/xiaozhi-source -type f -name CMakeLists.txt -print | while read -r f; do d="$(dirname "$f")"; if [ -f "$d/scripts/build.py" ] && [ -f "$d/main/CMakeLists.txt" ]; then echo "$d"; break; fi; done)"
           test -n "$project_root"
-          patch --batch -p1 -d "$project_root" < "$GITHUB_WORKSPACE/scripts/zhengchen-v189-ui-music.patch"
+          (cd "$project_root" && git apply --recount -p1 "$GITHUB_WORKSPACE/scripts/zhengchen-v189-ui-music.patch")
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           python -m py_compile "$project_root/scripts/build.py"
           if grep -niE 'iptv|esp_player|esp_hls_stream|esp_extractor|esp_video_render|esp_audio_render|gmf_io|gmf_core|gmf_audio|gmf_video|ZhengchenIPTV' "$project_root/main/idf_component.yml" "$project_root/components/esp_mp3_player/idf_component.yml" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc" "$project_root/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.h" "$project_root/main/display/lcd_display.h"; then

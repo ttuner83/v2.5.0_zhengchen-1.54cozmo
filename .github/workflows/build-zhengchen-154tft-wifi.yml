@@ -122,7 +122,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhengchen-1.54tft-wifi-v190-source
-          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v189-source.zip
+          path: ${{ runner.temp }}/zhengchen-1.54tft-wifi-v190-source.zip
           if-no-files-found: error
           retention-days: 14
 

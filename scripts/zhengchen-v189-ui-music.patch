@@ -1,0 +1,195 @@
+--- a/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc
++++ b/main/boards/zhengchen/1.54tft-wifi/zhengchen_web_radio.cc
+@@ -43,6 +43,25 @@
+ lv_timer_t* g_drone_radar_timer = nullptr;
+ int g_drone_radar_angle = 0;
+ lv_point_precise_t g_drone_radar_points[2] = {{120,120},{120,10}};
++lv_obj_t* g_radio_needle_line = nullptr;
++lv_timer_t* g_radio_needle_timer = nullptr;
++lv_point_precise_t g_radio_needle_points[2] = {{120,94},{120,25}};
++static uint8_t g_radio_needle_step = 0;
++static const lv_point_precise_t kRadioNeedleTips[] = {
++    {54,86},{63,63},{78,44},{96,30},{120,24},{144,30},{162,44},{177,63},{186,86}
++};
++static void RadioNeedleTimerCallback(lv_timer_t*) {
++    if (!g_radio_needle_line) return;
++    // A tiny precomputed VU sweep: no trigonometry, allocation, audio processing or redraw of the face.
++    static int direction = 1;
++    const size_t count = sizeof(kRadioNeedleTips) / sizeof(kRadioNeedleTips[0]);
++    g_radio_needle_points[0] = {120,94};
++    g_radio_needle_points[1] = kRadioNeedleTips[g_radio_needle_step];
++    lv_line_set_points(g_radio_needle_line, g_radio_needle_points, 2);
++    if (g_radio_needle_step == count - 1) direction = -1;
++    else if (g_radio_needle_step == 0) direction = 1;
++    g_radio_needle_step = static_cast<uint8_t>(static_cast<int>(g_radio_needle_step) + direction);
++}
+ static void DroneRadarTimerCallback(lv_timer_t*) {
+     if (!g_drone_radar_line) return;
+     g_drone_radar_angle = (g_drone_radar_angle + 3) % 360;
+@@ -937,6 +956,39 @@
+         });
+ 
+ 
++    mcp.AddTool("self.music.play_genre",
++        "Подбери музыку по названному жанру (например, русский рок, джаз, диско, постпанк). Используй этот инструмент вместо ручного перечисления групп. Устройство в фоновом режиме ищет 20–40 подходящих исполнителей, случайно выбирает 5–10 и собирает из их песен перемешанный плейлист через каталог NetEase/Meting. Передай только название жанра. Не используй для конкретного исполнителя или точных песен. После успешного запуска ничего не комментируй.",
++        PropertyList({Property("genre", kPropertyTypeString)}),
++        [this](const PropertyList& p) -> ReturnValue {
++            const std::string genre = p["genre"].value<std::string>();
++            if (genre.empty() || genre.size() > 100 || !music_player_ || music_search_active_.exchange(true))
++                return std::string("Не удалось начать подбор по жанру.");
++            struct GenreRequest { ZhengchenWebRadio* self; std::string genre; };
++            auto* request = new (std::nothrow) GenreRequest{this, genre};
++            if (!request) { music_search_active_.store(false); return std::string("Не удалось выделить память для подбора."); }
++            const BaseType_t created = xTaskCreate([](void* raw) {
++                std::unique_ptr<GenreRequest> task(static_cast<GenreRequest*>(raw));
++                auto* self = task->self;
++                auto artists = DiscoverGenreArtists(task->genre);
++                if (artists.size() > 1) {
++                    for (size_t i = artists.size(); i > 1; --i) std::swap(artists[i - 1], artists[esp_random() % i]);
++                    const size_t selected = std::min(artists.size(), static_cast<size_t>(5 + (esp_random() % 6)));
++                    std::string groups;
++                    for (size_t i = 0; i < selected; ++i) { if (!groups.empty()) groups += '\n'; groups += artists[i]; }
++                    self->music_search_active_.store(false);
++                    if (!self->StartGroupShuffle(groups)) ESP_LOGW(TAG, "Genre shuffle could not start for '%s'", task->genre.c_str());
++                    else ESP_LOGI(TAG, "Genre '%s': queued %u artists", task->genre.c_str(), (unsigned)selected);
++                } else {
++                    self->music_search_active_.store(false);
++                    ESP_LOGW(TAG, "No artist candidates discovered for genre '%s'", task->genre.c_str());
++                }
++                UpdateWifiPowerSave();
++                vTaskDelete(nullptr);
++            }, "music_genre", 8192, request, 4, nullptr);
++            if (created != pdPASS) { delete request; music_search_active_.store(false); return std::string("Не удалось запустить поиск исполнителей."); }
++            return std::string("");
++        });
++
+     mcp.AddTool("self.radio.control",
+         "Управление интернет-радио. action=play — выбранная станция; action=station — по номеру station (от 1); action=station_by_name — по name из веб-списка; action=next — следующая; action=stop — остановить; action=get_volume/set_volume — отдельная громкость радио 0–100%, не меняющая громкость помощника.",
+         PropertyList({Property("action", kPropertyTypeString, "play"), Property("station", kPropertyTypeInteger, 1, 1, MAX_STATIONS), Property("name", kPropertyTypeString, ""), Property("volume", kPropertyTypeInteger, 40, 0, 100)}),
+@@ -977,6 +1029,8 @@
+ ZhengchenWebRadio::~ZhengchenWebRadio() {
+     if (g_drone_radar_timer) { lv_timer_del(g_drone_radar_timer); g_drone_radar_timer=nullptr; }
+     g_drone_radar_line=nullptr;
++    if (g_radio_needle_timer) { lv_timer_del(g_radio_needle_timer); g_radio_needle_timer=nullptr; }
++    g_radio_needle_line=nullptr;
+     Stop();
+     if (silent_standby_timer_) {
+         esp_timer_delete(silent_standby_timer_);
+@@ -1524,10 +1578,11 @@
+     // Live volume percentage sits immediately above the station name.
+     radio_volume_label_ = lv_label_create(radio_ui_root_);
+     lv_label_set_text(radio_volume_label_, "40%");
+-    lv_obj_set_size(radio_volume_label_, 67, 12);
+-    lv_obj_set_pos(radio_volume_label_, 87, 102);
++    lv_obj_set_size(radio_volume_label_, 72, 16);
++    lv_obj_set_pos(radio_volume_label_, 84, 100);
+     lv_obj_set_style_text_color(radio_volume_label_, lv_color_make(255, 196, 90), LV_PART_MAIN);
+     lv_obj_set_style_text_font(radio_volume_label_, &lv_font_montserrat_14, LV_PART_MAIN);
++    lv_obj_set_style_transform_scale(radio_volume_label_, 300, LV_PART_MAIN);
+     lv_obj_set_style_text_align(radio_volume_label_, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+     lv_obj_set_style_bg_opa(radio_volume_label_, LV_OPA_TRANSP, LV_PART_MAIN);
+     lv_obj_clear_flag(radio_volume_label_, LV_OBJ_FLAG_CLICKABLE);
+@@ -1536,8 +1591,8 @@
+     // name can be shown without changing the surrounding vintage panel artwork.
+     // Narrow the panel slightly to make room for the +/- volume controls.
+     lv_obj_t* title_panel = lv_obj_create(radio_ui_root_);
+-    lv_obj_set_size(title_panel, 184, 34);
+-    lv_obj_set_pos(title_panel, 28, 103);
++    lv_obj_set_size(title_panel, 184, 36);
++    lv_obj_set_pos(title_panel, 28, 116);
+     lv_obj_set_style_radius(title_panel, 3, LV_PART_MAIN);
+     lv_obj_set_style_border_width(title_panel, 0, LV_PART_MAIN);
+     lv_obj_set_style_bg_color(title_panel, lv_color_make(20, 13, 7), LV_PART_MAIN);
+@@ -1550,13 +1605,37 @@
+     lv_label_set_text(radio_station_label_, "Интернет-радио");
+     lv_label_set_long_mode(radio_station_label_, LV_LABEL_LONG_DOT);
+     lv_obj_set_width(radio_station_label_, 178);
+-    lv_obj_set_height(radio_station_label_, 30);
++    lv_obj_set_height(radio_station_label_, 32);
+     lv_obj_set_style_bg_opa(radio_station_label_, LV_OPA_TRANSP, LV_PART_MAIN);
+     lv_obj_set_style_text_align(radio_station_label_, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+     lv_obj_set_style_text_color(radio_station_label_, lv_color_make(255, 184, 66), LV_PART_MAIN);
+     lv_obj_set_style_text_font(radio_station_label_, &lv_font_montserrat_14, LV_PART_MAIN);
++    lv_obj_set_style_transform_scale(radio_station_label_, 320, LV_PART_MAIN);
+     lv_obj_align(radio_station_label_, LV_ALIGN_CENTER, 0, 0);
+     lv_obj_move_foreground(title_panel);
++    lv_obj_move_foreground(radio_volume_label_);
++    // Draw a low-cost animated analogue needle over the printed meter.
++    g_radio_needle_line = lv_line_create(radio_ui_root_);
++    g_radio_needle_points[0] = {120,94};
++    g_radio_needle_points[1] = kRadioNeedleTips[0];
++    lv_line_set_points(g_radio_needle_line, g_radio_needle_points, 2);
++    lv_obj_set_style_line_color(g_radio_needle_line, lv_color_hex(0xFFE29A), LV_PART_MAIN);
++    lv_obj_set_style_line_opa(g_radio_needle_line, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_line_width(g_radio_needle_line, 2, LV_PART_MAIN);
++    lv_obj_set_style_line_rounded(g_radio_needle_line, true, LV_PART_MAIN);
++    lv_obj_clear_flag(g_radio_needle_line, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_t* needle_hub = lv_obj_create(radio_ui_root_);
++    lv_obj_set_size(needle_hub, 6, 6);
++    lv_obj_set_pos(needle_hub, 117, 91);
++    lv_obj_set_style_radius(needle_hub, LV_RADIUS_CIRCLE, LV_PART_MAIN);
++    lv_obj_set_style_bg_color(needle_hub, lv_color_hex(0xFFE29A), LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(needle_hub, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_border_width(needle_hub, 0, LV_PART_MAIN);
++    lv_obj_clear_flag(needle_hub, LV_OBJ_FLAG_CLICKABLE);
++    if (!g_radio_needle_timer) {
++        g_radio_needle_timer = lv_timer_create(RadioNeedleTimerCallback, 140, nullptr);
++        lv_timer_pause(g_radio_needle_timer);
++    }
+ 
+     // Transparent touch targets match the three pictured buttons.
+@@ -1689,7 +1768,7 @@
+     lv_obj_set_style_line_rounded(g_drone_radar_line,true,LV_PART_MAIN);
+     g_drone_radar_timer=lv_timer_create(DroneRadarTimerCallback,25,nullptr);
+     lv_obj_t* title=lv_label_create(root);
+-    lv_label_set_text(title,"КАРТА КРЫМА · ARGUS");
++    lv_label_set_text(title,"КАРТА КРЫМА");
+     lv_obj_set_style_text_color(title,lv_color_hex(0xD6F4FF),LV_PART_MAIN);
+     lv_obj_set_style_text_font(title,&lv_font_montserrat_14,LV_PART_MAIN);
+     lv_obj_set_style_bg_color(title,lv_color_hex(0x061522),LV_PART_MAIN);
+@@ -1740,8 +1819,10 @@
+             lv_obj_clear_flag(radio_ui_root_, LV_OBJ_FLAG_HIDDEN);
+             lv_obj_move_foreground(radio_ui_root_);
+             radio_ui_visible_ = true;
++            if (g_radio_needle_timer) lv_timer_resume(g_radio_needle_timer);
+         } else {
+             radio_ui_visible_ = false;
++            if (g_radio_needle_timer) lv_timer_pause(g_radio_needle_timer);
+             lv_obj_add_flag(radio_ui_root_, LV_OBJ_FLAG_HIDDEN);
+         }
+     }
+@@ -2189,12 +2270,12 @@
+         for (char c : task->groups) {
+             if (c == '\n' || c == '\r' || c == ',') {
+                 size_t a = token.find_first_not_of(" \t"), b = token.find_last_not_of(" \t");
+-                if (a != std::string::npos && artists.size() < 8) artists.push_back(token.substr(a, b - a + 1));
++                if (a != std::string::npos && artists.size() < 10) artists.push_back(token.substr(a, b - a + 1));
+                 token.clear();
+             } else token.push_back(c);
+         }
+         size_t a = token.find_first_not_of(" \t"), b = token.find_last_not_of(" \t");
+-        if (a != std::string::npos && artists.size() < 8) artists.push_back(token.substr(a, b - a + 1));
++        if (a != std::string::npos && artists.size() < 10) artists.push_back(token.substr(a, b - a + 1));
+         std::vector<std::pair<std::string, std::string>> collected;
+         for (const auto& artist : artists) {
+             if (!self->playlist_active_.load() || self->playlist_generation_.load() != task->generation) break;
+@@ -2365,7 +2446,8 @@
+     lv_obj_set_style_text_align(music_artist_label_, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+     lv_obj_set_style_text_color(music_artist_label_, lv_color_white(), LV_PART_MAIN);
+     lv_obj_set_style_text_font(music_artist_label_, &music_text_font_, LV_PART_MAIN);
+-    lv_obj_align(music_artist_label_, LV_ALIGN_TOP_MID, 0, 7);
++    lv_obj_set_style_transform_scale(music_artist_label_, 290, LV_PART_MAIN);
++    lv_obj_align(music_artist_label_, LV_ALIGN_TOP_MID, 0, 8);
+ 
+     music_song_label_ = lv_label_create(music_ui_root_);
+     lv_label_set_text(music_song_label_, "Название песни");
+@@ -2374,7 +2456,8 @@
+     lv_obj_set_style_text_align(music_song_label_, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+     lv_obj_set_style_text_color(music_song_label_, lv_color_white(), LV_PART_MAIN);
+     lv_obj_set_style_text_font(music_song_label_, &music_text_font_, LV_PART_MAIN);
+-    lv_obj_align(music_song_label_, LV_ALIGN_TOP_MID, 0, 25);
++    lv_obj_set_style_transform_scale(music_song_label_, 300, LV_PART_MAIN);
++    lv_obj_align(music_song_label_, LV_ALIGN_TOP_MID, 0, 28);
+ 
+     music_status_label_ = lv_label_create(music_ui_root_);
+     lv_label_set_text(music_status_label_, "Ожидание");

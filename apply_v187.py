@@ -27,8 +27,8 @@ s=s.replace('lv_obj_set_size(title_panel, 136, 28);\n    lv_obj_set_pos(title_pa
 s=s.replace('lv_obj_set_width(radio_station_label_, 200);\n    lv_obj_set_height(radio_station_label_, 36);','lv_obj_set_width(radio_station_label_, 178);\n    lv_obj_set_height(radio_station_label_, 30);')
 s=s.replace('    if (music_ui_visible_) ShowMusicUi(false);\n    if (server_) {','    if (music_ui_visible_) ShowMusicUi(false);\n    ShowDroneMap(false);\n    if (server_) {')
 # Remove orphaned IPTV JavaScript helpers left inside the embedded web page.
-s=re.sub(r'(?m)^async function iptv(?:Refresh|LoadText|LoadUrl|AddChannel|DeleteChannel|Play|Stop)\\b[^\\n]*\\n','',s)
-s=re.sub(r"(?m)^document\\.getElementById\\('iptvFile'\\)[^\\n]*\\n",'',s)
+s=re.sub(r'(?m)^async function iptv(?:Refresh|LoadText|LoadUrl|AddChannel|DeleteChannel|Play|Stop)\b[^\n]*\n','',s)
+s=re.sub(r"(?m)^document\.getElementById\('iptvFile'\)[^\n]*\n",'',s)
 p.write_text(s,encoding='utf-8')
 p=r/'main/CMakeLists.txt'; s=p.read_text(encoding='utf-8')
 a=s.find("# CMake's dependency expansion runs before Kconfig board symbols are reliable.")
